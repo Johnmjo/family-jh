@@ -302,3 +302,36 @@ test('feedback: joint pain answered after each exercise counts toward the muscle
   S.wexAction(U(), x2.id, { action: 'jointAnswer', value: 'none' });
   assert.equal(S.workoutView(U(), w.id).checkins.find((c) => c.muscle === 'Triceps').joints, 'some');
 });
+
+test('one-time rebuild clears only untouched upcoming workouts, never week 1', () => {
+  const { rebuildStale } = require('../server/db');
+  const press = ex('Machine Chest Press');
+  const id = S.createMeso(U(), { name: 'Rebuild', weeks: 4, priorities: {},
+    days: [{ label: 'A', slots: [{ exercise_id: press.id, sets: 2, start: { weight: 100, reps: 10 } }] },
+      { label: 'B', slots: [{ exercise_id: press.id, sets: 2, start: { weight: 100, reps: 10 } }] }] });
+  let v = S.mesoView(U(), id);
+  const [a1, a2] = v.days[0].workouts; const [b1, b2] = v.days[1].workouts;
+  const wexCount = (wid) => db.prepare('SELECT COUNT(*) n FROM wex WHERE workout_id=?').get(wid).n;
+  const gen = (wid) => db.prepare('SELECT generated FROM workouts WHERE id=?').get(wid).generated;
+  // untouched week 1 stays
+  rebuildStale();
+  assert.equal(wexCount(a1.id), 1); assert.equal(gen(a1.id), 1);
+  // finish both week 1 days; open both week 2 days so they are built
+  for (const w1 of [a1, b1]) {
+    const w = S.workoutView(U(), w1.id);
+    logAll(w, () => ({ weight: 100, reps: 10 }));
+    S.workoutAction(U(), w.id, { action: 'finish', force: true });
+  }
+  // week 2 day A: built, one set logged -> kept
+  const wa = S.workoutView(U(), a2.id);
+  assert.ok(wa.generated);
+  S.updateSet(U(), wa.exercises[0].sets[0].id, { weight: 102.5, reps: 10, done: true });
+  rebuildStale();
+  assert.equal(gen(a2.id), 1); assert.equal(wexCount(a2.id), 1);
+  // week 2 day B: built, untouched -> cleared, then rebuilt on open
+  S.workoutAction(U(), a2.id, { action: 'finish', force: true });
+  assert.ok(S.workoutView(U(), b2.id).generated);
+  rebuildStale();
+  assert.equal(gen(b2.id), 0); assert.equal(wexCount(b2.id), 0);
+  assert.equal(S.workoutView(U(), b2.id).exercises.length, 1);
+});

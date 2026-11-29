@@ -154,18 +154,19 @@ if (!hasCol('wex', 'joint_answer')) db.exec('ALTER TABLE wex ADD COLUMN joint_an
 
 // ---------- one-time rebuilds after rule changes (PRAGMA user_version) ----------
 // v1 (11/29): progression rules learned from RP history. Upcoming workouts already built with the old
-// rules, and not started or logged yet, are cleared so they are rebuilt with the new rules on open.
+// rules (week 2 on; week 1 is never rebuilt), and not started or logged yet, are cleared so they are rebuilt with the new rules on open.
+function rebuildStale() {
+  const stale = db.prepare(`SELECT w.id FROM workouts w WHERE w.week > 1 AND w.generated=1 AND w.status='pending' AND w.started_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM sets s JOIN wex x ON x.id=s.wex_id WHERE x.workout_id=w.id AND (s.done=1 OR s.skipped=1))
+    AND NOT EXISTS (SELECT 1 FROM checkins c WHERE c.workout_id=w.id)`).all();
+  for (const { id } of stale) {
+    db.prepare('DELETE FROM wex WHERE workout_id=?').run(id);
+    db.prepare('UPDATE workouts SET generated=0 WHERE id=?').run(id);
+  }
+  return stale.length;
+}
 if (db.pragma('user_version', { simple: true }) < 1) {
-  db.transaction(() => {
-    const stale = db.prepare(`SELECT w.id FROM workouts w WHERE w.generated=1 AND w.status='pending' AND w.started_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM sets s JOIN wex x ON x.id=s.wex_id WHERE x.workout_id=w.id AND (s.done=1 OR s.skipped=1))
-      AND NOT EXISTS (SELECT 1 FROM checkins c WHERE c.workout_id=w.id)`).all();
-    for (const { id } of stale) {
-      db.prepare('DELETE FROM wex WHERE workout_id=?').run(id);
-      db.prepare('UPDATE workouts SET generated=0 WHERE id=?').run(id);
-    }
-    db.pragma('user_version = 1');
-  })();
+  db.transaction(() => { rebuildStale(); db.pragma('user_version = 1'); })();
 }
 
 // ---------- built-in exercise library (from data/exercises.csv) ----------
@@ -201,4 +202,4 @@ function nextColor() {
   return PALETTE.find((c) => !used.includes(c)) || PALETTE[used.length % PALETTE.length];
 }
 
-module.exports = { db, PALETTE, nextColor, DATA_DIR, parseCsvLine };
+module.exports = { db, PALETTE, nextColor, DATA_DIR, parseCsvLine, rebuildStale };
