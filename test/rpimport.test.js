@@ -27,7 +27,7 @@ test('RP import: history, current meso, bodyweight lifts, idempotent', () => {
   const v = S.mesoView(U(), cur.id); assert.deepEqual(v.rirs, [2, 1, 0, 8]); assert.equal(v.priorities.Chest, 'emphasize');
   // week 2 is built by JH from the imported week 1
   const w2 = S.workoutView(U(), v.days[0].workouts[1].id);
-  assert.deepEqual([w2.exercises[0].sets[0].target_weight, w2.exercises[0].sets[0].target_reps], [190, 9]); // 194.75 isn't loadable, so +1 rep
+  assert.deepEqual([w2.exercises[0].sets[0].target_weight, w2.exercises[0].sets[0].target_reps], [195, 8]); // 194.75 rounds to 195, a 2.6% jump
   const old = db.prepare("SELECT id FROM mesos WHERE name='Old'").get();
   const w1 = S.workoutView(U(), S.mesoView(U(), old.id).days[0].workouts[0].id);
   const byName = Object.fromEntries(w1.exercises.map((x) => [x.exercise.name, x.sets]));

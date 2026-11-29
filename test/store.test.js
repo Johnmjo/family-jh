@@ -43,20 +43,20 @@ test('full meso: progression, check-ins, deload, privacy', () => {
   S.workoutAction(U(), w.id, { action: 'finish' });
   w = S.workoutView(U(), w2id);
   const p = w.exercises.find((x) => x.exercise.name === press.name); const c = w.exercises.find((x) => x.exercise.name === curl.name);
-  assert.equal(p.sets.length, 3, 'chest +1 set');
-  assert.deepEqual(p.sets.map((s) => [s.target_weight, s.target_reps]), [[102.5, 12], [102.5, 11], [102.5, null]]);
+  assert.equal(p.sets.length, 4, 'emphasized chest, low pump: +2 sets');
+  assert.deepEqual(p.sets.map((s) => [s.target_weight, s.target_reps]), [[102.5, 12], [102.5, 11], [102.5, null], [102.5, null]]);
   assert.equal(c.sets.length, 3, 'maintain stays');
   assert.deepEqual(c.sets.map((s) => [s.target_weight, s.target_reps]), [[25, 13], [25, 13], [25, 11]]);
-  assert.match(p.why, /\+1 set/);
+  assert.match(p.why, /\+2 sets/);
   assert.equal(p.sets[0].last.reps, 12);
   // week 2: log, too much -> -1 set next week
-  logAll(w, (x, s) => (x.exercise.name === press.name ? { weight: 102.5, reps: [12, 11, 10][s.pos] } : { weight: 25, reps: [13, 13, 11][s.pos] }));
+  logAll(w, (x, s) => (x.exercise.name === press.name ? { weight: 102.5, reps: [12, 11, 10, 10][s.pos] } : { weight: 25, reps: [13, 13, 11][s.pos] }));
   S.checkin(U(), w.id, { muscle: 'Chest', pump: 'great', workload: 'too_much' });
   S.workoutAction(U(), w.id, { action: 'finish' });
   let w3 = S.workoutView(U(), v.days[0].workouts[2].id);
   const p3 = w3.exercises.find((x) => x.exercise.name === press.name);
-  assert.equal(p3.sets.length, 2);
-  assert.deepEqual(p3.sets.map((s) => s.target_weight), [105, 105]);
+  assert.equal(p3.sets.length, 3);
+  assert.deepEqual(p3.sets.map((s) => s.target_weight), [105, 105, 105]);
   // trend badge: only against an earlier session at the same RIR (none yet at 0 RIR in this meso)
   S.updateSet(U(), p3.sets[0].id, { weight: 105, reps: 13, done: true });
   w3 = S.workoutView(U(), w3.id);
@@ -301,4 +301,37 @@ test('feedback: joint pain answered after each exercise counts toward the muscle
   // changing an answer after the check-in keeps the muscle's worst answer current
   S.wexAction(U(), x2.id, { action: 'jointAnswer', value: 'none' });
   assert.equal(S.workoutView(U(), w.id).checkins.find((c) => c.muscle === 'Triceps').joints, 'some');
+});
+
+test('one-time rebuild clears only untouched upcoming workouts, never week 1', () => {
+  const { rebuildStale } = require('../server/db');
+  const press = ex('Machine Chest Press');
+  const id = S.createMeso(U(), { name: 'Rebuild', weeks: 4, priorities: {},
+    days: [{ label: 'A', slots: [{ exercise_id: press.id, sets: 2, start: { weight: 100, reps: 10 } }] },
+      { label: 'B', slots: [{ exercise_id: press.id, sets: 2, start: { weight: 100, reps: 10 } }] }] });
+  let v = S.mesoView(U(), id);
+  const [a1, a2] = v.days[0].workouts; const [b1, b2] = v.days[1].workouts;
+  const wexCount = (wid) => db.prepare('SELECT COUNT(*) n FROM wex WHERE workout_id=?').get(wid).n;
+  const gen = (wid) => db.prepare('SELECT generated FROM workouts WHERE id=?').get(wid).generated;
+  // untouched week 1 stays
+  rebuildStale();
+  assert.equal(wexCount(a1.id), 1); assert.equal(gen(a1.id), 1);
+  // finish both week 1 days; open both week 2 days so they are built
+  for (const w1 of [a1, b1]) {
+    const w = S.workoutView(U(), w1.id);
+    logAll(w, () => ({ weight: 100, reps: 10 }));
+    S.workoutAction(U(), w.id, { action: 'finish', force: true });
+  }
+  // week 2 day A: built, one set logged -> kept
+  const wa = S.workoutView(U(), a2.id);
+  assert.ok(wa.generated);
+  S.updateSet(U(), wa.exercises[0].sets[0].id, { weight: 102.5, reps: 10, done: true });
+  rebuildStale();
+  assert.equal(gen(a2.id), 1); assert.equal(wexCount(a2.id), 1);
+  // week 2 day B: built, untouched -> cleared, then rebuilt on open
+  S.workoutAction(U(), a2.id, { action: 'finish', force: true });
+  assert.ok(S.workoutView(U(), b2.id).generated);
+  rebuildStale();
+  assert.equal(gen(b2.id), 0); assert.equal(wexCount(b2.id), 0);
+  assert.equal(S.workoutView(U(), b2.id).exercises.length, 1);
 });
