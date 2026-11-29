@@ -1,6 +1,7 @@
 // Exercise library, exercise page (how-to + history), custom exercises, and the exercise picker.
 import { api, esc, icon, toast, sheet, confirmSheet, mColor, fmtW, fmtDate, lineChart, $, $$ } from './ui.js';
 import { ctx, exercises, go, query } from './app.js';
+import { setBack } from './timer.js';
 
 const app = () => document.getElementById('app');
 let F = { q: '', muscle: '', equipment: '', done: false, custom: false };
@@ -52,7 +53,8 @@ export async function detail(id) {
   const draw = () => {
     const h = d.howto;
     const list = (arr, tag = 'ul') => (arr && arr.length ? `<${tag}>${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</${tag}>` : '<p class="sub">Nothing written yet.</p>');
-    app().innerHTML = `<button class="link-btn" id="back">${icon('back', 16)} Back</button>
+    setBack('Back', () => { if (history.length > 1) history.back(); else go('exercises'); });
+    app().innerHTML = `
       <div><div class="eyebrow">${tab === 'howto' ? 'How to' : 'Exercise history'}</div><div class="h1">${esc(d.name)}</div>
       <div class="chips" style="margin-top:6px">${h.muscles.map((m) => `<span class="pill gray">${esc(m)}</span>`).join('')}<span class="pill gray">${esc(d.equipment)}</span>${d.custom ? '<span class="pill amber">Yours</span>' : ''}</div></div>
       <div class="seg"><button class="${tab === 'howto' ? 'on' : ''}" data-tab="howto">How-to</button><button class="${tab === 'history' ? 'on' : ''}" data-tab="history">History</button></div>
@@ -72,7 +74,6 @@ export async function detail(id) {
   draw();
   app().onclick = async (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.id === 'back') { if (history.length > 1) history.back(); else go('exercises'); return; }
     if (t.dataset.tab) { tab = t.dataset.tab; draw(); return; }
     if (t.dataset.ex) { go(`exercise/${t.dataset.ex}`); return; }
     try {

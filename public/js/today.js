@@ -1,6 +1,7 @@
 // Today's workout, in the compact layout: unfinished exercises open by default, any card opens or closes on its own, the set timer on top.
 import { api, E, esc, icon, toast, celebrate, sheet, menu, confirmSheet, promptSheet, chime, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, rirHint, infoSheet, $, $$, ApiError } from './ui.js';
 import { ctx, go, loadHome, seq } from './app.js';
+import { setTimer, setScreenWorkout, timerWorkout } from './timer.js';
 
 const app = () => document.getElementById('app');
 
@@ -22,7 +23,7 @@ export async function today() {
 // ---------- workout ----------
 let W = null; // current workout data
 // cards you opened or closed yourself; the rest are open while unfinished and closed once finished
-let opened = new Set(); let closed = new Set(); let chimedFor = null;
+let opened = new Set(); let closed = new Set();
 
 export async function workout(id, { replaceRoute = false } = {}) {
   const my = seq();
@@ -31,10 +32,17 @@ export async function workout(id, { replaceRoute = false } = {}) {
   if (replaceRoute) history.replaceState({}, '', `workout/${id}`);
   if (!W || W.id !== data.id) { opened = new Set(); closed = new Set(); }
   W = data;
+  setScreenWorkout(W.id);
   draw();
-  startTimer();
 }
 async function reload() { const d = await api.get(`workouts/${W.id}`); W = d; draw(); }
+// the rest timer (pinned above every screen) follows this workout while it's in progress
+function syncTimer() {
+  if (W.status === 'pending' && W.unlocked && W.lastSetAt) {
+    const ls = W.lastSet; const x = ls && W.exercises.find((e) => e.id === ls.wex_id);
+    setTimer({ workoutId: W.id, firstSetAt: W.firstSetAt, lastSetAt: W.lastSetAt, goal: (ls && ls.rest) || (x ? x.rest_goal : ctx.settings.restIsolation) }, { chime: ctx.settings.chime });
+  } else if (timerWorkout() === W.id) setTimer(null); // finished, skipped or undone: another workout's timer stays
+}
 
 const workSets = (x) => x.sets;
 const isOpenSet = (s) => !s.done && !s.skipped;
@@ -59,6 +67,7 @@ function header() {
 }
 
 function draw() {
+  syncTimer();
   const el = app();
   if (!W.unlocked) {
     el.innerHTML = `${header()}<div class="card"><div class="h2">Not unlocked yet</div><p class="muted" style="margin:6px 0 0">Workouts go in order. This one opens after you finish or skip the ones before it.</p></div>
@@ -70,7 +79,6 @@ function draw() {
   const parts = [header()];
   if (W.status === 'done') parts.push(`<div class="strip green" style="margin:0">Done ${fmtDate(W.finished_at)}${W.firstSetAt && W.lastSetAt ? ` · ${Math.round((W.lastSetAt - W.firstSetAt) / 60000)} min` : ''}</div>`);
   if (W.status === 'skipped') parts.push('<div class="strip" style="margin:0">Skipped. Log a set to bring it back.</div>');
-  if (W.status === 'pending' && W.lastSetAt) parts.push('<div class="timer" id="timer"></div>');
   for (const n of W.notes) parts.push(`<div class="pinned">${icon('note', 14)} ${esc(n.text)}</div>`);
   const muscles = W.exercises.map((x) => x.muscle);
   W.exercises.forEach((x, i) => {
@@ -93,7 +101,6 @@ function draw() {
   el.innerHTML = parts.join('');
   bindHeader();
   bindWorkout();
-  tickTimer();
 }
 
 // the exercise's overall arrow vs the same week and day of your previous meso (sets logged so far)
@@ -330,32 +337,6 @@ const feedbackDue = (muscle) => { const so = W.soreness && W.soreness[muscle]; r
 function sorenessCard(muscle, checkinId) {
   return `<div class="check" style="margin-top:6px"><h3>How's your ${esc(muscle.toLowerCase())} from last time?</h3>
     <div class="seg" data-sore="${checkinId}">${[['never', 'Never got sore'], ['early', 'Healed a while ago'], ['on_time', 'Healed just in time'], ['sore', 'Still sore']].map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join('')}</div></div>`;
-}
-
-// ---------- timer ----------
-function startTimer() {
-  if (window.__jhTimer) clearInterval(window.__jhTimer);
-  window.__jhTimer = setInterval(tickTimer, 1000);
-}
-function restGoal() {
-  if (!W.lastSet) return 0;
-  if (W.lastSet.rest) return W.lastSet.rest;
-  const x = W.exercises.find((e) => e.id === W.lastSet.wex_id);
-  return x ? x.rest_goal : ctx.settings.restIsolation;
-}
-function tickTimer() {
-  const el = document.getElementById('timer');
-  if (!el || !W.lastSetAt) return;
-  const goal = restGoal();
-  const st = E.restState(W.lastSetAt, Date.now(), goal);
-  const total = W.firstSetAt ? E.clock((Date.now() - W.firstSetAt) / 1000) : '';
-  el.className = `timer ${st.reached ? 'go' : ''}`;
-  el.innerHTML = `<span style="color:${st.reached ? 'var(--green-t)' : 'var(--amber)'}">${icon('timer', 20, 2.4)}</span><div class="big">${E.clock(st.elapsed)}</div>
-    <div class="grow"><div class="lbl">since last set${goal ? ` · goal ${E.clock(goal)}` : ''}${st.reached ? ' · go when ready' : ''}</div><div class="bar"><i style="width:${Math.round(st.pct * 100)}%"></i></div></div>
-    <div class="sub num" style="text-align:right">total<br>${total}</div>`;
-  const key = `${W.lastSetAt}`;
-  if (st.reached && chimedFor !== key && st.elapsed < goal + 5) { chimedFor = key; if (ctx.settings.chime) chime(); }
-  if (!st.reached) chimedFor = null;
 }
 
 // ---------- actions ----------

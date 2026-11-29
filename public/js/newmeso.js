@@ -2,6 +2,7 @@
 // All three end in the same builder: days, muscle slots, exercises, sets, then create.
 import { api, E, esc, icon, toast, sheet, menu, confirmSheet, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, $, $$ } from './ui.js';
 import { ctx, go, loadHome, exercises } from './app.js';
+import { setBack } from './timer.js';
 
 const app = () => document.getElementById('app');
 const DRAFT = 'jh-draft';
@@ -70,7 +71,8 @@ export async function templates() {
   const focuses = Array.from(new Set(list.map((t) => t.focus)));
   const draw = () => {
     const shown = list.filter((t) => (!TF.focus || t.focus === TF.focus) && (!TF.days || t.daysPerWeek === TF.days) && (!TF.gender || !t.gender || t.gender === TF.gender));
-    app().innerHTML = `<button class="link-btn" id="back">${icon('back', 16)} New meso</button><div class="h1">Templates</div>
+    setBack('New meso', () => go('new'));
+    app().innerHTML = `<div class="h1">Templates</div>
       <div class="chips"><button class="chip ${!TF.focus ? 'on' : ''}" data-f="">All</button>${focuses.map((f) => `<button class="chip ${TF.focus === f ? 'on' : ''}" data-f="${esc(f)}">${esc(f)}</button>`).join('')}</div>
       <div class="chips"><button class="chip ${!TF.days ? 'on' : ''}" data-d="0">Any days</button>${[2, 3, 4, 5, 6].map((d) => `<button class="chip ${TF.days === d ? 'on' : ''}" data-d="${d}">${d} days</button>`).join('')}
         <button class="chip ${TF.gender === 'male' ? 'on' : ''}" data-g="male">Men's</button><button class="chip ${TF.gender === 'female' ? 'on' : ''}" data-g="female">Women's</button></div>
@@ -80,7 +82,6 @@ export async function templates() {
   draw();
   app().onclick = async (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.id === 'back') return go('new');
     if (t.dataset.f !== undefined) { TF.focus = t.dataset.f; return draw(); }
     if (t.dataset.d !== undefined) { TF.days = Number(t.dataset.d); return draw(); }
     if (t.dataset.g) { TF.gender = TF.gender === t.dataset.g ? '' : t.dataset.g; return draw(); }
