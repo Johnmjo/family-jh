@@ -1,4 +1,5 @@
 import { api, icon, esc, toast, closeSheets, flush } from './ui.js';
+import { setTimer, setBack, setScreenWorkout } from './timer.js';
 
 // ---------- shared state ----------
 export const ctx = { home: null, settings: null, muscles: [], equipment: [], families: [], exercises: null };
@@ -6,6 +7,7 @@ export async function loadHome() {
   const h = await api.get('home');
   ctx.home = h; ctx.settings = h.settings; ctx.muscles = h.muscles; ctx.equipment = h.equipment; ctx.families = h.families;
   document.documentElement.dataset.theme = h.settings.theme || 'dark';
+  setTimer(h.timer, { chime: h.settings.chime });
   return h;
 }
 export async function exercises(force = false) {
@@ -47,7 +49,7 @@ export const seq = () => renderSeq;
 export async function render() {
   const my = ++renderSeq;
   closeSheets();
-  if (window.__jhTimer) { clearInterval(window.__jhTimer); window.__jhTimer = null; }
+  setBack(null); setScreenWorkout(null);
   const p = path();
   tabs(p);
   document.getElementById('bar-actions').innerHTML = `<a class="bar-btn" href="meso" data-link aria-label="Meso calendar">${icon('calendar', 20)}</a><a class="bar-btn" href="settings" data-link aria-label="Profile and settings">${icon('user', 20)}</a>`;

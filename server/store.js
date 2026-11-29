@@ -1145,6 +1145,14 @@ function addBodyweight(user, b) {
 }
 
 // ---------- home ----------
+// the rest timer for a workout in progress, so it can show on every screen: null before its first set
+function timerOf(user, workoutId) {
+  const logged = db.prepare('SELECT MIN(s.logged_at) first, MAX(s.logged_at) last FROM sets s JOIN wex x ON x.id=s.wex_id WHERE x.workout_id=? AND s.done=1').get(workoutId);
+  if (!logged || !logged.last) return null;
+  const ls = db.prepare(`SELECT s.rest, x.rest_goal, x.exercise_id FROM sets s JOIN wex x ON x.id=s.wex_id WHERE x.workout_id=? AND s.done=1 ORDER BY s.logged_at DESC LIMIT 1`).get(workoutId);
+  const goal = ls.rest || ls.rest_goal || defaultRest(user, exercise(user, ls.exercise_id));
+  return { workoutId, firstSetAt: logged.first, lastSetAt: logged.last, goal };
+}
 function home(user) {
   const m = currentMeso(user);
   const s = settingsOf(user);
@@ -1160,7 +1168,7 @@ function home(user) {
     last = { ...lw, sets };
   }
   const p = progress(user);
-  return { user: { id: user.id, name: user.name, email: user.email, color: user.color }, settings: s, meso, next, last, recentPRs: p.recent.slice(0, 4), mesos: mesoList(user).slice(0, 3) };
+  return { user: { id: user.id, name: user.name, email: user.email, color: user.color }, settings: s, meso, next, last, timer: next ? timerOf(user, next.id) : null, recentPRs: p.recent.slice(0, 4), mesos: mesoList(user).slice(0, 3) };
 }
 
 // ---------- export / delete ----------

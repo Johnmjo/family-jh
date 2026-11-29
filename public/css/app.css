@@ -238,8 +238,16 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; }
 .sheet .grab { display: none; }
 @keyframes pop { from { transform: translate(-50%, -48%) scale(.96); opacity: 0; } }
 
-/* the set timer stays pinned under the family bar while you scroll */
-.timer { position: sticky; top: calc(62px + env(safe-area-inset-top)); z-index: 30; box-shadow: 0 6px 16px rgba(0,0,0,.28); }
+/* Back button and rest timer: one bar pinned under the family bar on every screen */
+.subbar { position: sticky; top: calc(56px + env(safe-area-inset-top)); z-index: 40; max-width: 640px; margin: 0 auto; padding: 8px 14px 6px;
+  display: flex; flex-direction: column; gap: 8px; background: linear-gradient(var(--bg) 75%, transparent); }
+.subbar[hidden], .subbar [hidden] { display: none; }
+.subbar .timer { box-shadow: 0 6px 16px rgba(0,0,0,.28); }
+.subbar .timer.away { cursor: pointer; }
+.back-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 42px; padding: 0 16px 0 10px; border-radius: 999px;
+  border: 1px solid var(--line2); background: var(--card2); color: var(--text); font-weight: 800; font-size: 15px; box-shadow: 0 4px 12px rgba(0,0,0,.22); }
+.back-btn svg { color: var(--amber); }
+.back-btn:active { transform: scale(.97); }
 .timer.go { background: linear-gradient(var(--green-bg), var(--green-bg)), var(--card); }
 
 /* workout recap */
