@@ -66,17 +66,47 @@ test('progression matches the tests in the old app', () => {
   assert.deepEqual(E.nextTarget({ weight: 25, reps: 12 }, db), { weight: 25, reps: 13, why: '+1 rep (next weight step is too big)' });
   // heavy barbell goes up
   assert.equal(E.nextTarget({ weight: 200, reps: 8 }, bar).weight, 205);
-  // logged lighter -> follows actual
-  assert.deepEqual([E.nextTarget({ weight: 90, reps: 8 }, mach).weight, E.nextTarget({ weight: 90, reps: 8 }, mach).reps], [90, 9]); // as seen: logged 90 stays 90
+  // logged lighter -> progresses from what was actually done (90 -> 92.5, a 2.8% jump)
+  assert.deepEqual([E.nextTarget({ weight: 90, reps: 8 }, mach).weight, E.nextTarget({ weight: 90, reps: 8 }, mach).reps], [92.5, 8]);
   // deload: 90%, two thirds reps
   assert.deepEqual(E.deloadTarget({ weight: 105, reps: 14 }, mach), { weight: 95, reps: 9 });
   assert.deepEqual(E.deloadTarget({ weight: 25, reps: 14 }, E.loadModel('Dumbbell', { ...LB, dumbbellStep: 2.5 })), { weight: 22.5, reps: 9 });
   assert.deepEqual(E.targetRange(100, mach), [90, 105]);
 });
+test('weight or reps, learned from John\'s RP history', () => {
+  const cab = E.loadModel('Cable', { ...LB, cableStep: 2.5 });
+  const nt = (w, r, m) => { const t = E.nextTarget({ weight: w, reps: r }, m); return [t.weight, t.reps]; };
+  // RP week 2 day 1, 11-2026 meso
+  assert.deepEqual(nt(185, 6, bar), [190, 6]); // bench
+  assert.deepEqual(nt(210, 8, bar), [215, 8]); // squat
+  assert.deepEqual(nt(240, 5, bar), [245, 5]); // deadlift
+  assert.deepEqual(nt(35, 13, db), [35, 14]); // incline flye
+  assert.deepEqual(nt(40, 15, E.loadModel('Cable', LB)), [40, 16]); // cable triceps
+  assert.deepEqual(nt(35, 7, db), [35, 8]); // hammer curl
+  // barbell goes up from 135 (5 lb is 3.7%), not at 130 (3.8%)
+  assert.deepEqual(nt(135, 8, bar), [140, 8]);
+  assert.deepEqual(nt(130, 8, bar), [130, 9]);
+  // 2.5 lb steps: up from 70, 5 lb from 150 (2.5% rounds to the nearest step, ties up)
+  assert.deepEqual(nt(65, 10, cab), [65, 11]);
+  assert.deepEqual(nt(70, 10, cab), [72.5, 10]);
+  assert.deepEqual(nt(140, 10, mach), [142.5, 10]);
+  assert.deepEqual(nt(150, 10, mach), [155, 10]);
+  assert.deepEqual(nt(420, 10, mach), [430, 10]);
+  assert.deepEqual(nt(75, 10, db), [75, 11]); // dumbbells add reps
+  // 4 reps or fewer adds a rep
+  assert.deepEqual(nt(225, 4, bar), [225, 5]);
+});
 test('sets from check-ins (Appendix A)', () => {
   const d = (pump, workload, priority = 'grow', soreness) => E.setsDelta({ pump, workload, priority, soreness }).delta;
   assert.equal(d('low', 'easy'), 1);
   assert.equal(d('low', 'right'), 1);
+  // emphasized muscles (learned from John's RP history): good pump + about right adds one, low pump adds two
+  assert.equal(d('good', 'right', 'emphasize'), 1);
+  assert.equal(d('great', 'right', 'emphasize'), 1);
+  assert.equal(d('low', 'right', 'emphasize'), 2);
+  assert.equal(d('low', 'easy', 'emphasize'), 2);
+  assert.equal(d('good', 'pushed', 'emphasize'), 0);
+  assert.equal(d('good', 'right', 'emphasize', 'sore'), 0);
   assert.equal(d('good', 'right'), 0);
   assert.equal(d('great', 'right'), 0);
   assert.equal(d('great', 'easy'), 0);
@@ -92,6 +122,11 @@ test('sets from check-ins (Appendix A)', () => {
   assert.deepEqual(E.applySetsDelta([2, 3], -1), [2, 2]);
   assert.deepEqual(E.applySetsDelta([1], -1), [1]);
   assert.deepEqual(E.applySetsDelta([4, 4], 1, 8), [4, 4]);
+  assert.deepEqual(E.applySetsDelta([2, 2], 1), [3, 2]); // ties go to the first exercise
+  assert.deepEqual(E.applySetsDelta([2, 2], 2), [3, 3]); // two sets spread one per exercise
+  assert.deepEqual(E.applySetsDelta([3, 2], 2), [4, 3]);
+  assert.deepEqual(E.applySetsDelta([2], 2), [4]);
+  assert.deepEqual(E.applySetsDelta([4, 3], 2, 8), [4, 4]); // stops at the cap
 });
 test('trend compares weight and reps together', () => {
   assert.equal(E.trend({ weight: 185, reps: 8 }, { weight: 190, reps: 7 }, bar), 'flat'); assert.equal(E.trend({ weight: 185, reps: 8 }, { weight: 185, reps: 6 }, bar), 'down');

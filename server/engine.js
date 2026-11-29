@@ -185,7 +185,11 @@
   }
 
   // ---------- progression ----------
-  // Next week's target for one set, from what was actually done on it.
+  // Next week's target for one set, from what was actually done on it (rules learned from John's
+  // RP history, 11/29): aim about 2.5% heavier, rounded to the nearest weight you can load (ties go
+  // up, at least one step). Take that jump only when it's no more than 3.75% of the weight;
+  // otherwise, or at 4 reps or fewer, the weight holds and the target is one more rep.
+  const MAX_JUMP = 0.0375;
   function nextTarget(prev, model) {
     if (!prev || !(prev.reps > 0)) return null;
     const W = prev.weight == null ? null : Number(prev.weight);
@@ -193,9 +197,15 @@
     if (model.kind === 'none' || model.bodyweight === 'assist' || W == null || !(W > 0)) {
       return { weight: W, reps: R + 1, why: '+1 rep' };
     }
+    if (R <= 4) return { weight: W, reps: R + 1, why: '+1 rep (4 reps or fewer)' };
     const goal = W * 1.025;
-    const up = roundLoad(goal, model, 'floor');
-    if (up != null && toH(up) > toH(W)) return { weight: up, reps: R, why: `+${fromH(toH(up) - toH(W))} (about 2.5%)` };
+    const lo = roundLoad(goal, model, 'floor');
+    const hi = roundLoad(goal, model, 'ceil');
+    let up = hi != null && (lo == null || toH(hi) - toH(goal) <= toH(goal) - toH(lo)) ? hi : lo;
+    if (up == null || toH(up) <= toH(W)) up = roundLoad(W + 0.01, model, 'ceil');
+    if (up != null && toH(up) > toH(W) && (toH(up) - toH(W)) <= toH(W) * MAX_JUMP + EPS) {
+      return { weight: up, reps: R, why: `+${fromH(toH(up) - toH(W))} (about ${Math.round((up / W - 1) * 1000) / 10}%)` };
+    }
     return { weight: W, reps: R + 1, why: '+1 rep (next weight step is too big)' };
   }
   function deloadTarget(prev, model) {
@@ -220,22 +230,26 @@
     return [lo, hi];
   }
 
-  // Sets for next week from the check-in after a muscle (our rules, matched to John's tests).
+  // Sets for next week from the check-in after a muscle (rules learned from John's RP history, 11/29).
   // pump: low|good|great  workload: easy|right|pushed|too_much  soreness: never|early|on_time|sore
+  // Emphasized muscles grow faster: good pump and about right adds a set, low pump adds two.
   function setsDelta({ pump, workload, priority, soreness } = {}) {
+    const emph = priority === 'emphasize' || priority === 'focus';
+    const light = workload === 'easy' || workload === 'right';
     let d = 0; let why = '';
     if (workload === 'too_much') { d = -1; why = 'workload was too much'; }
     else if (workload === 'pushed') {
-      if (pump === 'great' || (priority === 'emphasize' || priority === 'focus')) { d = 0; why = 'pushed hard, holding steady'; }
+      if (pump === 'great' || emph) { d = 0; why = 'pushed hard, holding steady'; }
       else { d = -1; why = 'pushed hard without a great pump'; }
-    } else if (pump === 'low' && (workload === 'easy' || workload === 'right')) { d = 1; why = `low pump, ${workload === 'easy' ? 'workload easy' : 'workload about right'}`; }
+    } else if (emph && pump === 'low' && light) { d = 2; why = `low pump, ${workload === 'easy' ? 'workload easy' : 'workload about right'}, emphasized muscle`; }
+    else if (emph && pump && light) { d = 1; why = `${pump} pump, ${workload === 'easy' ? 'workload easy' : 'workload about right'}, emphasized muscle`; }
+    else if (pump === 'low' && light) { d = 1; why = `low pump, ${workload === 'easy' ? 'workload easy' : 'workload about right'}`; }
     else if (pump === 'good' && workload === 'easy') { d = 1; why = 'good pump but workload easy'; }
     else if (pump || workload) { d = 0; why = 'workload about right'; }
     if (soreness === 'sore' && d > 0) { d = 0; why = 'still sore from last time'; }
-    if (soreness === 'sore' && d === 0 && workload !== 'easy' && pump) { why = why || 'still sore from last time'; }
     if (priority === 'maintain' && d > 0) { d = 0; why = 'maintain muscle, sets stay low'; }
     if (!why) why = 'no check-in';
-    return { delta: d, why: (d > 0 ? '+1 set: ' : d < 0 ? '-1 set: ' : 'Same sets: ') + why };
+    return { delta: d, why: (d > 0 ? `+${d} set${d > 1 ? 's' : ''}: ` : d < 0 ? '-1 set: ' : 'Same sets: ') + why };
   }
   // Spread a muscle's set change over its exercises in one workout. counts: sets per exercise.
   // Adds to the exercise with the fewest sets, removes from the one with the most; never below 1,
@@ -244,10 +258,11 @@
     const out = counts.slice();
     if (!out.length) return out;
     const total = () => out.reduce((a, b) => a + b, 0);
-    if (delta > 0 && total() < cap) {
+    for (let n = 0; n < delta && total() < cap; n++) { // one at a time, each on the exercise with the fewest
       let i = 0; for (let k = 1; k < out.length; k++) if (out[k] < out[i]) i = k;
       out[i] += 1;
-    } else if (delta < 0) {
+    }
+    for (let n = 0; n < -delta; n++) {
       let i = -1; for (let k = 0; k < out.length; k++) if (out[k] > 1 && (i < 0 || out[k] >= out[i])) i = k;
       if (i >= 0) out[i] -= 1;
     }

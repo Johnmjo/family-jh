@@ -152,6 +152,22 @@ const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().s
 // today's joint pain answer for one exercise (none | low | moderate | severe), asked once its sets are done
 if (!hasCol('wex', 'joint_answer')) db.exec('ALTER TABLE wex ADD COLUMN joint_answer TEXT');
 
+// ---------- one-time rebuilds after rule changes (PRAGMA user_version) ----------
+// v1 (11/29): progression rules learned from RP history. Upcoming workouts already built with the old
+// rules, and not started or logged yet, are cleared so they are rebuilt with the new rules on open.
+if (db.pragma('user_version', { simple: true }) < 1) {
+  db.transaction(() => {
+    const stale = db.prepare(`SELECT w.id FROM workouts w WHERE w.generated=1 AND w.status='pending' AND w.started_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM sets s JOIN wex x ON x.id=s.wex_id WHERE x.workout_id=w.id AND (s.done=1 OR s.skipped=1))
+      AND NOT EXISTS (SELECT 1 FROM checkins c WHERE c.workout_id=w.id)`).all();
+    for (const { id } of stale) {
+      db.prepare('DELETE FROM wex WHERE workout_id=?').run(id);
+      db.prepare('UPDATE workouts SET generated=0 WHERE id=?').run(id);
+    }
+    db.pragma('user_version = 1');
+  })();
+}
+
 // ---------- built-in exercise library (from data/exercises.csv) ----------
 function parseCsvLine(l) {
   const out = []; let cur = ''; let q = false;

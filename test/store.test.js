@@ -43,20 +43,20 @@ test('full meso: progression, check-ins, deload, privacy', () => {
   S.workoutAction(U(), w.id, { action: 'finish' });
   w = S.workoutView(U(), w2id);
   const p = w.exercises.find((x) => x.exercise.name === press.name); const c = w.exercises.find((x) => x.exercise.name === curl.name);
-  assert.equal(p.sets.length, 3, 'chest +1 set');
-  assert.deepEqual(p.sets.map((s) => [s.target_weight, s.target_reps]), [[102.5, 12], [102.5, 11], [102.5, null]]);
+  assert.equal(p.sets.length, 4, 'emphasized chest, low pump: +2 sets');
+  assert.deepEqual(p.sets.map((s) => [s.target_weight, s.target_reps]), [[102.5, 12], [102.5, 11], [102.5, null], [102.5, null]]);
   assert.equal(c.sets.length, 3, 'maintain stays');
   assert.deepEqual(c.sets.map((s) => [s.target_weight, s.target_reps]), [[25, 13], [25, 13], [25, 11]]);
-  assert.match(p.why, /\+1 set/);
+  assert.match(p.why, /\+2 sets/);
   assert.equal(p.sets[0].last.reps, 12);
   // week 2: log, too much -> -1 set next week
-  logAll(w, (x, s) => (x.exercise.name === press.name ? { weight: 102.5, reps: [12, 11, 10][s.pos] } : { weight: 25, reps: [13, 13, 11][s.pos] }));
+  logAll(w, (x, s) => (x.exercise.name === press.name ? { weight: 102.5, reps: [12, 11, 10, 10][s.pos] } : { weight: 25, reps: [13, 13, 11][s.pos] }));
   S.checkin(U(), w.id, { muscle: 'Chest', pump: 'great', workload: 'too_much' });
   S.workoutAction(U(), w.id, { action: 'finish' });
   let w3 = S.workoutView(U(), v.days[0].workouts[2].id);
   const p3 = w3.exercises.find((x) => x.exercise.name === press.name);
-  assert.equal(p3.sets.length, 2);
-  assert.deepEqual(p3.sets.map((s) => s.target_weight), [105, 105]);
+  assert.equal(p3.sets.length, 3);
+  assert.deepEqual(p3.sets.map((s) => s.target_weight), [105, 105, 105]);
   // trend badge: only against an earlier session at the same RIR (none yet at 0 RIR in this meso)
   S.updateSet(U(), p3.sets[0].id, { weight: 105, reps: 13, done: true });
   w3 = S.workoutView(U(), w3.id);
