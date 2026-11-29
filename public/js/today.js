@@ -1,4 +1,4 @@
-// Today's workout, in the compact layout: the next exercise opens by itself, any card opens or closes on its own, the set timer on top.
+// Today's workout, in the compact layout: unfinished exercises open by default, any card opens or closes on its own, the set timer on top.
 import { api, E, esc, icon, toast, celebrate, sheet, menu, confirmSheet, promptSheet, chime, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, rirHint, infoSheet, $, $$, ApiError } from './ui.js';
 import { ctx, go, loadHome, seq } from './app.js';
 
@@ -21,7 +21,7 @@ export async function today() {
 
 // ---------- workout ----------
 let W = null; // current workout data
-// cards you opened or closed yourself; the rest follow the next unfinished exercise
+// cards you opened or closed yourself; the rest are open while unfinished and closed once finished
 let opened = new Set(); let closed = new Set(); let chimedFor = null;
 
 export async function workout(id, { replaceRoute = false } = {}) {
@@ -42,12 +42,11 @@ const exDone = (x) => x.sets.every((s) => !isOpenSet(s));
 function isOpen(x) {
   if (closed.has(x.id)) return false;
   if (opened.has(x.id)) return true;
-  const next = W.exercises.find((e) => !exDone(e));
-  return !!next && next.id === x.id;
+  return !exDone(x);
 }
 const allOpen = () => W.exercises.length > 0 && W.exercises.every(isOpen);
 function setAll(open) { opened = new Set(open ? W.exercises.map((x) => x.id) : []); closed = new Set(open ? [] : W.exercises.map((x) => x.id)); }
-// a finished exercise folds away so the next one comes up
+// a finished exercise folds away
 function doneFold(x) { if (exDone(x)) { opened.delete(x.id); closed.add(x.id); } }
 
 function header() {
