@@ -270,14 +270,23 @@
   }
 
   // ---------- trend badge ----------
-  function trend(prev, cur, model, bodyweight) {
+  // how much stronger cur is than prev, as a ratio of estimated maxes (of reps when there's no load)
+  function trendRatio(prev, cur, model, bodyweight) {
     if (!prev || !cur || !(prev.reps > 0) || !(cur.reps > 0)) return null;
     const lp = effectiveLoad(prev.weight, model || { kind: 'step' }, bodyweight);
     const lc = effectiveLoad(cur.weight, model || { kind: 'step' }, bodyweight);
-    if (!lp || !lc) return cur.reps > prev.reps ? 'up' : cur.reps < prev.reps ? 'down' : 'flat';
-    const a = e1rm(lp, prev.reps); const b = e1rm(lc, cur.reps);
-    const r = b / a;
-    return r > 1.005 ? 'up' : r < 0.995 ? 'down' : 'flat';
+    if (!lp || !lc) return cur.reps / prev.reps;
+    return e1rm(lc, cur.reps) / e1rm(lp, prev.reps);
+  }
+  const trendOf = (r) => (r == null ? null : r > 1.005 ? 'up' : r < 0.995 ? 'down' : 'flat');
+  function trend(prev, cur, model, bodyweight) { return trendOf(trendRatio(prev, cur, model, bodyweight)); }
+  // one arrow for a whole exercise: the average change of the sets logged so far, each against the
+  // same set number last time. null when none of them has anything to compare with.
+  function exerciseTrend(pairs, model, bodyweight) {
+    const rs = pairs.map(([p, c]) => trendRatio(p, c, model, bodyweight)).filter((r) => r != null && Number.isFinite(r));
+    if (!rs.length) return null;
+    const r = rs.reduce((a, b) => a + b, 0) / rs.length;
+    return { dir: trendOf(r), pct: Math.round((r - 1) * 100), sets: rs.length };
   }
 
   // ---------- starting weights from history ----------
@@ -400,7 +409,7 @@
 
   return {
     DEFAULT_SETTINGS, DEFAULT_RAMP, isMyo, loadModel, roundLoad, platesPerSide, platesText, e1rm, weightFor, effectiveLoad,
-    rirSchedule, repsAt, nextTarget, deloadTarget, targetRange, setsDelta, applySetsDelta, trend, historyMax, ageFactor,
+    rirSchedule, repsAt, nextTarget, deloadTarget, targetRange, setsDelta, applySetsDelta, trend, trendRatio, exerciseTrend, historyMax, ageFactor,
     fitWeight, suggestFromHistory, suggestFromSimilar, copyStart, expected1RM, ramp, nextAttempt, restState, clock,
   };
 });

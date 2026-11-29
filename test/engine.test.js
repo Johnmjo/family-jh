@@ -204,3 +204,12 @@ test('repsAt rounds up, so a heavier weight never gets a weaker rep target', () 
   assert.notEqual(E.trend({ weight: 35, reps: 13 }, { weight: 40, reps: r }, db), 'down');
   assert.equal(E.repsAt({ weight: 100, reps: 10 }, 100, 2, bar), 10);
 });
+
+test('exercise trend averages the logged sets against the same set numbers', () => {
+  assert.equal(E.exerciseTrend([], bar), null);
+  const up = E.exerciseTrend([[{ weight: 185, reps: 8 }, { weight: 185, reps: 9 }], [{ weight: 185, reps: 7 }, { weight: 185, reps: 7 }]], bar);
+  assert.equal(up.dir, 'up'); assert.equal(up.sets, 2); assert.ok(up.pct >= 1);
+  const down = E.exerciseTrend([[{ weight: 185, reps: 8 }, { weight: 185, reps: 6 }]], bar);
+  assert.equal(down.dir, 'down'); assert.ok(down.pct < 0);
+  assert.equal(E.exerciseTrend([[{ weight: 185, reps: 8 }, { weight: 185, reps: 8 }]], bar).dir, 'flat');
+});

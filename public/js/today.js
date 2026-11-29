@@ -96,6 +96,13 @@ function draw() {
   tickTimer();
 }
 
+// the exercise's overall arrow vs the same week and day of your previous meso (sets logged so far)
+function exTrend(x) {
+  const t = x.trend; if (!t || !t.dir) return '';
+  const pct = t.pct > 0 ? `+${t.pct}%` : t.pct < 0 ? `−${-t.pct}%` : '0%';
+  const what = { up: 'Stronger', flat: 'About the same', down: 'Weaker' }[t.dir];
+  return `<span class="ex-trend ${t.dir}" title="${what} than the same week of your previous meso (${t.sets} set${t.sets === 1 ? '' : 's'} so far)">${icon(t.dir === 'up' ? 'tUp' : t.dir === 'down' ? 'tDown' : 'tFlat', 13, 3)}${pct}</span>`;
+}
 function exCard(x, isOpen, idx) {
   const done = x.sets.filter((s) => s.done).length; const total = x.sets.filter((s) => s.kind !== 'warmup').length;
   const workDone = x.sets.filter((s) => s.done && s.kind !== 'warmup').length;
@@ -104,7 +111,7 @@ function exCard(x, isOpen, idx) {
   if (!isOpen) {
     return `<div class="ex" data-x="${x.id}"><button class="ex-head" data-toggle="${x.id}"><div class="stripe" style="background:${color}"></div>
       <div class="grow"><div class="ex-name ell">${esc(x.exercise.name)}</div><div class="ex-meta">${meta}</div></div>
-      <div class="count ${exDone(x) ? 'done' : ''}">${workDone} / ${total}</div>${icon('down', 16)}</button></div>`;
+      ${exTrend(x)}<div class="count ${exDone(x) ? 'done' : ''}">${workDone} / ${total}</div>${icon('down', 16)}</button></div>`;
   }
   const s0 = ctx.settings;
   const units = s0.units;
@@ -156,7 +163,7 @@ function exCard(x, isOpen, idx) {
   return `<div class="ex open" data-x="${x.id}">
     <div class="ex-head"><div class="stripe" style="background:${color};height:30px"></div>
       <button class="grow" data-toggle="${x.id}" style="border:0;background:none;text-align:left;padding:0;min-width:0"><div class="ex-name ell">${esc(x.exercise.name)}</div><div class="ex-meta">${meta}</div></button>
-      <a class="icon-btn amber" href="exercise/${x.exercise.id}?tab=howto" data-link aria-label="How to">${icon('book', 17)}</a>
+      ${exTrend(x)}<a class="icon-btn amber" href="exercise/${x.exercise.id}?tab=howto" data-link aria-label="How to">${icon('book', 17)}</a>
       <a class="icon-btn amber" href="exercise/${x.exercise.id}?tab=history" data-link aria-label="History">${icon('clock', 17)}</a>
       <button class="icon-btn" data-xmenu="${x.id}" aria-label="Exercise menu">${icon('more', 17)}</button></div>
     ${strips.join('')}
@@ -620,6 +627,9 @@ function recap(h) {
   const tr = { up: 0, flat: 0, down: 0 };
   for (const x of W.exercises) for (const q of x.sets) if (q.trend) tr[q.trend]++;
   const anyTrend = tr.up + tr.flat + tr.down > 0;
+  const xt = { up: 0, flat: 0, down: 0 };
+  for (const x of W.exercises) if (x.trend && x.trend.dir) xt[x.trend.dir]++;
+  const anyXt = xt.up + xt.flat + xt.down > 0;
   let tgtN = 0; let tgtHit = 0;
   for (const x of W.exercises) for (const q of x.sets) if (q.on_target != null) { tgtN++; if (q.on_target) tgtHit++; }
   const stat = (n, l) => `<div class="recap-stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
@@ -635,6 +645,7 @@ function recap(h) {
         ${stat(vol ? `${Math.round(vol).toLocaleString()}<small> ${units}</small>` : '—', 'volume (weight × reps)')}
         ${stat(anyTrend ? `<span class="t-up">${tr.up}↑</span> <span class="t-flat">${tr.flat}→</span> <span class="t-down">${tr.down}↓</span>` : '—', 'sets vs same week, last meso')}
         ${stat(tgtN ? `${tgtHit}<small> of ${tgtN}</small>` : '—', 'sets on target')}
+        ${stat(anyXt ? `<span class="t-up">${xt.up}↑</span> <span class="t-flat">${xt.flat}→</span> <span class="t-down">${xt.down}↓</span>` : '—', 'exercises vs same week, last meso')}
       </div>
       <button class="btn primary block" style="margin-top:16px" data-recapnext>${nextLabel}</button>
       <button class="btn block" style="margin-top:8px" data-recapstay>Stay on this workout</button></div>`, {

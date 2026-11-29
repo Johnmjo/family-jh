@@ -456,11 +456,12 @@ function workoutView(user, id) {
       if (!last.length) { const ss = sessionsFor(user, x.exercise_id, { beforeWorkout: w.id, limit: 1 }); if (ss[0]) last = ss[0].sets; }
       // trend arrows compare with the same week and day of your previous meso
       const trendSets = trendBaseline(user, m, w, x.exercise_id);
-      let wi = 0;
+      let wi = 0; const pairs = [];
       const out = sets.map((t) => {
         const isWork = ['regular', 'myo', 'myomatch'].includes(t.kind);
         const tb = isWork ? trendSets[wi] || null : null;
         const l = isWork ? last[wi++] || null : null;
+        if (t.done && tb) pairs.push([tb, { weight: t.weight, reps: t.reps }]);
         // a different weight than planned: the rep target follows, at the same effort
         let adj = null;
         const echo = !t.done && t.reps != null && t.reps === t.target_reps; // reps saved as a copy of the plan
@@ -481,6 +482,7 @@ function workoutView(user, id) {
         priority: priorities[x.muscle] || 'grow', sets: out, pinned: notes, notes: dayNotes,
         rest_goal: x.rest_goal || defaultRest(user, e), suggestion: J(x.suggestion, null), model,
         bodyweight: model.bodyweight ? bw : null,
+        trend: E.exerciseTrend(pairs, model, bw),
       };
     });
   } else {
