@@ -25,17 +25,32 @@ let W = null; // current workout data
 // cards you opened or closed yourself; the rest are open while unfinished and closed once finished
 let opened = new Set(); let closed = new Set();
 
+// Coming back to the workout you just had open (Back from an exercise's how-to or history) shows it
+// straight away from what's already on the phone, then quietly refreshes it from the server.
+let loadN = 0; // only the newest load may replace W, so a slow older one can't undo a newer change
 export async function workout(id, { replaceRoute = false } = {}) {
   const my = seq();
+  if (W && W.id === id) {
+    if (replaceRoute) history.replaceState(history.state, '', `workout/${id}`);
+    setScreenWorkout(W.id);
+    draw();
+    const n = ++loadN;
+    api.get(`workouts/${id}`).then((d) => {
+      if (my !== seq() || n !== loadN || !W || W.id !== d.id) return;
+      W = d; draw();
+    }).catch(() => {});
+    return;
+  }
+  const n = ++loadN;
   const data = await api.get(`workouts/${id}`);
-  if (my !== seq()) return;
-  if (replaceRoute) history.replaceState({}, '', `workout/${id}`);
+  if (my !== seq() || n !== loadN) return;
+  if (replaceRoute) history.replaceState(history.state, '', `workout/${id}`);
   if (!W || W.id !== data.id) { opened = new Set(); closed = new Set(); }
   W = data;
   setScreenWorkout(W.id);
   draw();
 }
-async function reload() { const d = await api.get(`workouts/${W.id}`); W = d; draw(); }
+async function reload() { const n = ++loadN; const d = await api.get(`workouts/${W.id}`); if (n !== loadN || !W || W.id !== d.id) return; W = d; draw(); }
 // the rest timer (pinned above every screen) follows this workout while it's in progress
 function syncTimer() {
   if (W.status === 'pending' && W.unlocked && W.lastSetAt) {

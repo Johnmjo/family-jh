@@ -40,14 +40,24 @@ export function path() {
 }
 export function go(to, { replace = false } = {}) {
   const url = base + to.replace(/^\//, '');
-  if (replace) history.replaceState({}, '', url); else history.pushState({}, '', url);
+  if (replace) history.replaceState({}, '', url); else { rememberScroll(); history.pushState({}, '', url); }
   render();
 }
+// where you were on a page, so Back puts you back there
+function rememberScroll() { try { history.replaceState({ ...(history.state || {}), scroll: window.scrollY }, ''); } catch { /* ignore */ } }
 export const query = () => new URLSearchParams(location.search);
 let renderSeq = 0;
 export const seq = () => renderSeq;
-export async function render() {
+// A page that takes more than a moment to load fades and shows a loading bar, so a tap never looks ignored.
+let waitTimer = null;
+function waiting(on) {
+  clearTimeout(waitTimer);
+  if (on) waitTimer = setTimeout(() => document.body.classList.add('routing'), 120);
+  else document.body.classList.remove('routing');
+}
+export async function render({ restore = null } = {}) {
   const my = ++renderSeq;
+  waiting(true);
   closeSheets();
   setBack(null); setScreenWorkout(null);
   const p = path();
@@ -61,7 +71,9 @@ export async function render() {
         console.error(e);
         document.getElementById('app').innerHTML = `<div class="card" style="margin-top:20px"><div class="h2">Couldn't load this</div><p class="muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">Try again</button></div>`;
       }
-      if (my === renderSeq) window.scrollTo(0, window.__jhKeepScroll ? window.scrollY : 0);
+      if (my !== renderSeq) return;
+      waiting(false);
+      window.scrollTo(0, window.__jhKeepScroll ? window.scrollY : restore ?? 0);
       window.__jhKeepScroll = false;
       return;
     }
@@ -81,7 +93,8 @@ document.addEventListener('click', (e) => {
   const href = a.getAttribute('href');
   go(href === './' ? '' : href);
 });
-window.addEventListener('popstate', render);
+window.addEventListener('popstate', (e) => render({ restore: e.state && e.state.scroll != null ? e.state.scroll : null }));
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 (async function boot() {
   try { await loadHome(); } catch (e) {
