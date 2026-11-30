@@ -45,11 +45,14 @@ export function go(to, { replace = false } = {}) {
 }
 // where you were on a page, so Back puts you back there
 function rememberScroll() { try { history.replaceState({ ...(history.state || {}), scroll: window.scrollY }, ''); } catch { /* ignore */ } }
+// also after you stop scrolling, so Back/Forward and a reload come back to the latest spot
+let scrollT = null;
+window.addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(rememberScroll, 400); }, { passive: true });
 export const query = () => new URLSearchParams(location.search);
 let renderSeq = 0;
 export const seq = () => renderSeq;
 // A page that takes more than a moment to load fades and shows a loading bar, so a tap never looks ignored.
-let waitTimer = null;
+let waitTimer = null; let lastPath = null;
 function waiting(on) {
   clearTimeout(waitTimer);
   if (on) waitTimer = setTimeout(() => document.body.classList.add('routing'), 120);
@@ -73,7 +76,9 @@ export async function render({ restore = null } = {}) {
       }
       if (my !== renderSeq) return;
       waiting(false);
-      window.scrollTo(0, window.__jhKeepScroll ? window.scrollY : restore ?? 0);
+      // keeping the spot is for a redraw of the same page, never for a different page
+      window.scrollTo(0, window.__jhKeepScroll && p === lastPath ? window.scrollY : restore ?? 0);
+      lastPath = p;
       window.__jhKeepScroll = false;
       return;
     }
@@ -102,7 +107,7 @@ if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     return;
   }
   flush();
-  render();
+  render({ restore: history.state && history.state.scroll != null ? history.state.scroll : null });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 export { toast };

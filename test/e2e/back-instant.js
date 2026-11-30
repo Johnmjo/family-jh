@@ -28,6 +28,12 @@ const { chromium } = require('playwright');
   console.log('routing class now:', await p.evaluate(() => document.body.classList.contains('routing')));
   await p.waitForTimeout(3500);
   console.log('refresh landed, still on workout:', p.url() === wurl, 'scroll', await p.evaluate(() => window.scrollY));
+  // typing right after Back, while the quiet refresh is still on its way, must not be wiped by it
+  await p.click('.ex a[href*="tab=history"] >> nth=0'); await p.waitForSelector('.back-btn', { timeout: 8000 });
+  await p.click('.back-btn'); await p.waitForSelector('.ex');
+  await p.locator('[data-field="r"]').last().click(); await p.keyboard.type('13');
+  await p.waitForTimeout(3500);
+  console.log('typed reps kept after refresh:', await p.evaluate(() => [document.activeElement.dataset.field, document.activeElement.value].join(' ')));
   // a tab change to a fresh page right after must still go to top
   await p.unroute('**/api/**');
   await p.click('#tabs a[href="progress"]'); await p.waitForTimeout(800);

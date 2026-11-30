@@ -35,10 +35,20 @@ export async function workout(id, { replaceRoute = false } = {}) {
     setScreenWorkout(W.id);
     draw();
     const n = ++loadN;
+    // once you start using the page (typing, tapping Log, a pop-up), your own action reloads it instead,
+    // so the quiet refresh never wipes a number you're typing or swaps the data under a save
+    const touched = () => { if (n === loadN) loadN++; };
+    const opts = { capture: true, once: true };
+    app().addEventListener('pointerdown', touched, opts); app().addEventListener('focusin', touched, opts); app().addEventListener('keydown', touched, opts);
+    const done = () => { app().removeEventListener('pointerdown', touched, opts); app().removeEventListener('focusin', touched, opts); app().removeEventListener('keydown', touched, opts); };
     api.get(`workouts/${id}`).then((d) => {
-      if (my !== seq() || n !== loadN || !W || W.id !== d.id) return;
+      done();
+      if (my !== seq() || n !== loadN || !W || W.id !== d.id || document.querySelector('.sheet')) return;
       W = d; draw();
-    }).catch(() => {});
+    }).catch((e) => {
+      done();
+      if (my === seq() && n === loadN && e instanceof ApiError) toast(`Couldn't refresh this workout: ${e.message}`);
+    });
     return;
   }
   const n = ++loadN;
