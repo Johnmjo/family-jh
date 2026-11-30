@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS templates (
 CREATE TABLE IF NOT EXISTS ops (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS wex_ex ON wex(exercise_id);
 CREATE INDEX IF NOT EXISTS sets_wex ON sets(wex_id);
+CREATE INDEX IF NOT EXISTS wex_workout ON wex(workout_id);
 CREATE INDEX IF NOT EXISTS workouts_meso ON workouts(meso_id, week);
 CREATE INDEX IF NOT EXISTS mesos_user ON mesos(user_id);
 CREATE INDEX IF NOT EXISTS notes_ref ON notes(user_id, scope, ref_id);

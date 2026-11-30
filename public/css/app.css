@@ -39,6 +39,13 @@ a { color: var(--amber); text-decoration: none; }
 
 main { max-width: 640px; margin: 0 auto; padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 8px; }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); }
+/* a page that is still loading: the old page fades and can't be tapped, a bar runs under the family bar */
+body.routing main { opacity: .3; pointer-events: none; transition: opacity .15s; }
+body.routing::before { content: ''; position: fixed; z-index: 60; left: 0; right: 0; top: calc(56px + env(safe-area-inset-top)); height: 4px;
+  background: linear-gradient(90deg, transparent, #f87171, #fbbf24, transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: route-bar 1s linear infinite; }
+body.routing::after { content: 'Loading…'; position: fixed; z-index: 60; left: 50%; top: 40%; transform: translateX(-50%); padding: 10px 18px; border-radius: 999px;
+  background: var(--card); color: var(--text); border: 2px solid #fbbf24; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+@keyframes route-bar { from { background-position: -50% 0; } to { background-position: 150% 0; } }
 
 /* bottom tabs */
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; justify-content: space-around; align-items: center;

@@ -404,23 +404,32 @@ function generate(user, w) {
 // The sets to compare a workout's exercise with: the same week (deload with deload) and the same
 // day of the latest earlier meso that has it, else another day of that week, else an older meso.
 // Earlier days of the current meso never count: they share this week's target, so they can't show overload.
-function trendBaseline(user, m, w, exerciseId) {
+// When each of your mesos was started (its first logged set), worked out once per workout view:
+// working it out inside the trend query, per candidate row, made a workout take seconds to load.
+function mesoStarts(user) {
+  const first = new Map(db.prepare(`SELECT w.meso_id id, MIN(s.logged_at) first FROM mesos m JOIN workouts w ON w.meso_id=m.id
+    JOIN wex x ON x.workout_id=w.id JOIN sets s ON s.wex_id=x.id WHERE m.user_id=? AND s.done=1 GROUP BY w.meso_id`).all(user.id).map((r) => [r.id, r.first]));
+  const rows = db.prepare('SELECT id, created_at FROM mesos WHERE user_id=?').all(user.id).map((r) => ({ ...r, first: first.get(r.id) }));
+  return new Map(rows.map((r) => [r.id, r.first ?? r.created_at]));
+}
+function trendBaseline(user, m, w, exerciseId, starts = mesoStarts(user)) {
   const day = db.prepare('SELECT pos FROM meso_days WHERE id=?').get(w.day_id);
   const pos = day ? day.pos : 0;
   const deload = !!m.deload && w.week === m.weeks;
   const weekCond = deload ? 'pm.deload=1 AND pw.week=pm.weeks' : 'pw.week=? AND NOT (pm.deload=1 AND pw.week=pm.weeks)';
-  const args = [user.id, m.id, exerciseId, ...(deload ? [] : [w.week]), pos, pos];
+  const args = [user.id, m.id, exerciseId, ...(deload ? [] : [w.week])];
   // "latest" = most recently started, by its first logged set (imported mesos keep RP's creation date,
   // which can be out of order; the last logged set moves when an old set is edited later)
-  const hit = db.prepare(`SELECT x.id xid,
-      COALESCE((SELECT MIN(s2.logged_at) FROM sets s2 JOIN wex x2 ON x2.id=s2.wex_id JOIN workouts w2 ON w2.id=x2.workout_id
-        WHERE w2.meso_id=pm.id AND s2.done=1), pm.created_at) trained
+  const rows = db.prepare(`SELECT x.id xid, x.pos xpos, pm.id mid, d.pos dpos
     FROM wex x JOIN workouts pw ON pw.id=x.workout_id JOIN mesos pm ON pm.id=pw.meso_id
     JOIN meso_days d ON d.id=pw.day_id
     WHERE pm.user_id=? AND pm.id<>? AND x.exercise_id=? AND x.removed=0 AND ${weekCond}
-      AND EXISTS (SELECT 1 FROM sets s WHERE s.wex_id=x.id AND s.done=1 AND s.kind IN ${WORKING} AND s.reps>0)
-    ORDER BY trained DESC, pm.id DESC, (d.pos=?) DESC, ABS(d.pos-?), x.pos LIMIT 1`).get(...args);
-  if (!hit) return [];
+      AND EXISTS (SELECT 1 FROM sets s WHERE s.wex_id=x.id AND s.done=1 AND s.kind IN ${WORKING} AND s.reps>0)`).all(...args);
+  if (!rows.length) return [];
+  // newest meso, then the same day, then the nearest day, then the first slot
+  const key = (r) => [-(starts.get(r.mid) ?? 0), -r.mid, r.dpos === pos ? 0 : 1, Math.abs(r.dpos - pos), r.xpos];
+  const cmp = (a, b) => { const ka = key(a); const kb = key(b); for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i]; return 0; };
+  const hit = rows.reduce((best, r) => (cmp(r, best) < 0 ? r : best));
   return db.prepare(`SELECT weight, reps FROM sets WHERE wex_id=? AND done=1 AND kind IN ${WORKING} AND reps>0 ORDER BY pos`).all(hit.xid);
 }
 // Did a logged set meet its target? Same weight: reps at or above the target. Another weight: reps at
@@ -443,6 +452,7 @@ function workoutView(user, id) {
   const prevW = db.prepare('SELECT id FROM workouts WHERE meso_id=? AND day_id=? AND week=?').get(w.meso_id, w.day_id, w.week - 1);
   let ex = [];
   if (w.generated) {
+    const starts = mesoStarts(user);
     ex = db.prepare('SELECT * FROM wex WHERE workout_id=? AND removed=0 ORDER BY pos').all(w.id).map((x) => {
       const e = exercise(user, x.exercise_id);
       const model = E.loadModel(e.equipment, s);
@@ -455,7 +465,7 @@ function workoutView(user, id) {
       }
       if (!last.length) { const ss = sessionsFor(user, x.exercise_id, { beforeWorkout: w.id, limit: 1 }); if (ss[0]) last = ss[0].sets; }
       // trend arrows compare with the same week and day of your previous meso
-      const trendSets = trendBaseline(user, m, w, x.exercise_id);
+      const trendSets = trendBaseline(user, m, w, x.exercise_id, starts);
       let wi = 0; const pairs = [];
       const out = sets.map((t) => {
         const isWork = ['regular', 'myo', 'myomatch'].includes(t.kind);
