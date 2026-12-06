@@ -186,6 +186,16 @@ function exCard(x, isOpen, idx) {
       <button class="cell ${s.weight == null && !s.done ? 'target' : ''} ${isCur ? 'cur' : ''}" data-edit="${s.id}" data-field="w">${wTxt}</button>
       <button class="cell ${s.reps == null && !s.done ? 'target' : ''} ${isCur ? 'cur' : ''}" data-edit="${s.id}" data-field="r">${rTxt}${tr}</button>
       <div class="last">${esc(last)}</div>${logBtn}<button class="dots" data-smenu="${s.id}" aria-label="Set menu">${icon('more', 16)}</button></div>`;
+    // feedback rules: a weight you picked instead of the plan shows what its rep target matches
+    if (s.adjusted && !s.done && !s.skipped && x.rep_range && ctx.settings.progression === 'feedback') {
+      const plan = { weight: s.target_weight, reps: s.plan_reps }; const rr = x.rep_range; const nn = s.target_reps;
+      let t = `${nn} reps at ${fmtW(s.weight)}: same effort as ${fmtW(plan.weight)} × ${plan.reps}`;
+      if (nn < rr[0] || nn > rr[1]) {
+        const fit = E.weightForReps(plan, nn < rr[0] ? rr[0] : rr[1], W.rir, x.model, x.bodyweight);
+        t += `. Outside your ${rr[0]}–${rr[1]} rep range${fit != null ? `; try about ${fmtW(fit)} ${ctx.settings.units}` : ''}`;
+      }
+      html += `<div class="set" style="padding:0"><div></div><div class="plates" style="grid-column:2 / -1;color:var(--amber)">${esc(t)}</div></div>`;
+    }
     if (showPlates) html += `<div class="set" style="padding:0"><div></div><div class="plates">${esc(E.platesText(s.plates))} per side${s.rest && !s.done ? ` · rest ${E.clock(s.rest)}` : ''}</div><div></div><div></div><div></div></div>`;
     if (s.kind === 'attempt' && !s.done && W.status === 'pending') html += `<div class="attempt-row"><button class="btn green small grow" data-made="${s.id}">Made it</button><button class="btn small grow" data-missed="${s.id}">Missed</button></div>`;
     if (s.kind === 'attempt' && s.done && s.result === 'made' && s === x.sets.filter((q) => q.kind === 'attempt').at(-1) && W.status === 'pending') html += `<div class="attempt-row"><button class="btn small grow" data-another="${s.id}">${icon('bolt')} Try another? (+${fmtW(E.nextAttempt(s.weight, x.model, ctx.settings.minJump) - s.weight)})</button></div>`;
