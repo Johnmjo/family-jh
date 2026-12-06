@@ -114,8 +114,9 @@ function draw() {
     if (lastOfMuscle && !W.isDeload && W.status !== 'skipped') {
       const all = W.exercises.filter((e) => e.muscle === x.muscle);
       const finished = all.every(exDone) && all.some((e) => e.sets.some((s) => s.done));
-      const has = W.checkins.find((c) => c.muscle === x.muscle);
+      const has = hasCheckin(x.muscle);
       if (finished && !has) parts.push(`<button class="fb-need" data-fbneed="${esc(x.muscle)}">${icon('note', 16)} <span>Feedback needed for ${esc(x.muscle.toLowerCase())}</span><b>Answer</b></button>`);
+      else if (has) parts.push(fbSummary(x.muscle));
     }
   });
   const allDone = W.exercises.length && W.exercises.every(exDone);
@@ -235,12 +236,13 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
     const head = (title, help) => `<div class="fb-h">${title}<button type="button" class="fb-help" data-help="${help}" aria-label="About ${title}">${icon('info', 20, 2)}</button></div>`;
     const sec = (title, help, q, body) => `<section class="fb-sec">${head(title, help)}<p class="fb-q">${q}</p>${body}</section>`;
     const curSore = withSoreness && W.soreness[muscle] ? W.soreness[muscle].answer : null;
+    const prev = checkinOf(muscle) || {}; // earlier answers (an edit, or re-asked after an undo) start selected
     const html = `<div class="fb">
       <div class="fb-top"><div class="h1">Feedback</div><button type="button" class="fb-x" data-fbx aria-label="Close">${icon('x', 26, 2.2)}</button></div>
       ${withSoreness ? sec(`${esc(muscle)} soreness`, 'sore', `How did your ${m} recover since your last ${m} session?`, tiles('sore', SORE_OPTS, curSore)) : ''}
-      ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS))).join('')}
-      ${jointOnly ? '' : sec(`${esc(muscle)} pump`, 'pump', `How much of a pump did you get today in your ${m}?`, tiles('pump', PUMP_OPTS))}
-      ${jointOnly ? '' : sec(`${esc(muscle)} volume`, 'volume', `How was the volume of work (number of hard sets) for your ${m}?`, tiles('workload', VOL_OPTS))}
+      ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS, x.joint_answer))).join('')}
+      ${jointOnly ? '' : sec(`${esc(muscle)} pump`, 'pump', `How much of a pump did you get today in your ${m}?`, tiles('pump', PUMP_OPTS, prev.pump))}
+      ${jointOnly ? '' : sec(`${esc(muscle)} volume`, 'volume', `How was the volume of work (number of hard sets) for your ${m}?`, tiles('workload', VOL_OPTS, prev.workload))}
       <div class="fb-foot"><button type="button" class="btn ghost" data-fbcancel>Cancel</button><button type="button" class="btn primary" data-fbsave disabled>${withSoreness ? 'Log set and save' : 'Save'}</button></div></div>`;
     sheet(html, {
       onMount: (el, close) => {
@@ -279,7 +281,7 @@ const muscleFinished = (muscle) => { const all = W.exercises.filter((e) => e.mus
 // Resolves { soreness, pump, workload, exJoints } or null if closed.
 const askBoth = (x, sore) => feedbackSheet(x.muscle, jointQs(x.muscle, x), { withSoreness: true, onSave: async (r) => {
   await api.queued('POST', `checkins/${sore.checkinId}/soreness`, { value: r.soreness }); W.soreness[x.muscle].answer = r.soreness;
-  await api.queued('POST', `workouts/${W.id}/checkin`, checkinBody(x.muscle, r)); W.checkins.push({ muscle: x.muscle }); keepJoints(r.exJoints);
+  await api.queued('POST', `workouts/${W.id}/checkin`, checkinBody(x.muscle, r)); W.checkins.push({ muscle: x.muscle, pump: r.pump, workload: r.workload, local: true }); keepJoints(r.exJoints);
   return true;
 } });
 // keep a sheet open while its answer saves: the light runs on the tapped button and nothing in it can be
@@ -291,14 +293,25 @@ async function saveInSheet(el, btn, work) {
   }
 }
 const fbOn = () => !!W && !W.isDeload && W.status !== 'skipped';
-const hasCheckin = (muscle) => !!W.checkins.find((c) => c.muscle === muscle);
+// a check-in counts once pump and volume are answered and no set was undone since
+const checkinOf = (muscle) => W.checkins.find((c) => c.muscle === muscle);
+const hasCheckin = (muscle) => { const c = checkinOf(muscle); return !!c && !c.stale && (c.pump != null || c.workload != null || c.local); };
+// the saved feedback for a muscle, shown under its last exercise with an Edit button
+function fbSummary(muscle) {
+  const c = checkinOf(muscle); const lab = (opts, v) => (opts.find((o) => o[0] === v) || [, ''])[1];
+  const joints = W.exercises.filter((e) => e.muscle === muscle && e.joint_answer)
+    .map((e) => (e.joint_answer === 'none' ? null : `${e.exercise.name}: ${lab(JOINT_OPTS, e.joint_answer).toLowerCase()}`)).filter(Boolean);
+  const answered = W.exercises.some((e) => e.muscle === muscle && e.joint_answer);
+  const bits = [lab(PUMP_OPTS, c.pump), lab(VOL_OPTS, c.workload), joints.length ? joints.join(', ') : answered ? 'no joint pain' : ''].filter(Boolean);
+  return `<button class="fb-done" data-fbedit="${esc(muscle)}">${icon('check', 15, 2.6)} <span><b>${esc(muscle)} feedback:</b> ${esc(bits.join(' · '))}</span><b class="edit">Edit</b></button>`;
+}
 // when an exercise's sets were all done: its latest logged set
 const doneAt = (x) => Math.max(0, ...x.sets.filter((q) => q.done).map((q) => q.logged_at || 0));
 // an exercise whose sets are all done still owes its joint pain answer
-const jointOwed = (x) => fbOn() && exDone(x) && x.sets.some((q) => q.done) && x.joint_answer == null && !hasCheckin(x.muscle);
+const jointOwed = (x) => fbOn() && exDone(x) && x.sets.some((q) => q.done) && (x.joint_answer == null || !!x.joint_stale) && !hasCheckin(x.muscle);
 // a muscle's unanswered joint questions, in the order those exercises were finished (extra: the one being logged now, last)
 const jointQs = (muscle, extra = null) => W.exercises.filter((e) => e.muscle === muscle && e !== extra && jointOwed(e))
-  .sort((a, b) => doneAt(a) - doneAt(b)).concat(extra && extra.joint_answer == null ? [extra] : []);
+  .sort((a, b) => doneAt(a) - doneAt(b)).concat(extra && (extra.joint_answer == null || extra.joint_stale) ? [extra] : []);
 // the feedback owed first (finished first): { muscle } for a finished muscle's sheet, { x } for one exercise's joint pain
 function owedFeedback() {
   if (!fbOn() || W.status !== 'pending') return null;
@@ -319,10 +332,12 @@ function maybeAskFeedback(x) {
 }
 // would logging this set finish every set of its muscle today?
 const finishesMuscle = (x, s) => W.exercises.filter((e) => e.muscle === x.muscle).every((e) => e.sets.every((q) => q === s || !isOpenSet(q)));
-async function openFeedback(muscle) {
-  const r = await feedbackSheet(muscle, jointQs(muscle), { onSave: async (a) => {
+async function openFeedback(muscle, { edit = false } = {}) {
+  // editing shows every exercise of the muscle that was done today; otherwise only the unanswered ones
+  const qs = edit ? W.exercises.filter((e) => e.muscle === muscle && e.sets.some((q) => q.done)) : jointQs(muscle);
+  const r = await feedbackSheet(muscle, qs, { onSave: async (a) => {
     const res = await api.queued('POST', `workouts/${W.id}/checkin`, checkinBody(muscle, a));
-    if (res && res.queued) { W.checkins.push({ muscle }); keepJoints(a.exJoints); draw(); return true; }
+    if (res && res.queued) { W.checkins = W.checkins.filter((c) => c.muscle !== muscle); W.checkins.push({ muscle, pump: a.pump, workload: a.workload, local: true }); keepJoints(a.exJoints); draw(); return true; }
     toast('Feedback saved'); window.__jhKeepScroll = true; await reload(); return true;
   } });
   if (!r) { draw(); return false; }
@@ -338,7 +353,7 @@ async function openJoint(x) {
   return true;
 }
 // offline: remember the answers here until the phone syncs
-function keepJoints(exJoints) { for (const [id, v] of Object.entries(exJoints || {})) { const e = W.exercises.find((q) => q.id === Number(id)); if (e) e.joint_answer = v; } }
+function keepJoints(exJoints) { for (const [id, v] of Object.entries(exJoints || {})) { const e = W.exercises.find((q) => q.id === Number(id)); if (e) { e.joint_answer = v; e.joint_stale = 0; } } }
 
 // Asked as a pop-up when you log the first set for a muscle in this workout. Tapping away logs that
 // set, then a red "feedback is required" badge blocks the muscle's other sets until you answer.
@@ -417,7 +432,7 @@ async function logSetNow(id, values) {
   }
   const sore = needsSoreness(x);
   let feel = null; let askedBoth = false;
-  if (sore && !s.done && !muscleStarted(x.muscle) && finishesMuscle(x, s) && !W.isDeload && !W.checkins.find((c) => c.muscle === x.muscle)) {
+  if (sore && !s.done && !muscleStarted(x.muscle) && finishesMuscle(x, s) && !W.isDeload && !hasCheckin(x.muscle)) {
     askedBoth = true;
     feel = await askBoth(x, sore); // saved before closing; tapping away still logs the set and the questions stay owed
   } else if (sore) {
@@ -621,6 +636,7 @@ function bindWorkout() {
       if (d.v && t.parentElement.dataset.k) { $$('button', t.parentElement).forEach((q) => q.classList.toggle('on', q === t)); return; }
       if (d.v && t.parentElement.dataset.sore) { await api.post(`checkins/${t.parentElement.dataset.sore}/soreness`, { value: d.v }); toast('Thanks. That steers next week\'s sets.'); await reload(); return; }
       if (d.fbneed) return openFeedback(d.fbneed);
+      if (d.fbedit) return openFeedback(d.fbedit, { edit: true });
       if (d.fbjoint) { const fx = W.exercises.find((e) => e.id === Number(d.fbjoint)); if (fx) await openJoint(fx); return; }
     } catch (err) { toast(err.message); }
   };

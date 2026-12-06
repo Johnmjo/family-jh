@@ -152,6 +152,9 @@ CREATE INDEX IF NOT EXISTS notes_ref ON notes(user_id, scope, ref_id);
 const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
 // today's joint pain answer for one exercise (none | low | moderate | severe), asked once its sets are done
 if (!hasCol('wex', 'joint_answer')) db.exec('ALTER TABLE wex ADD COLUMN joint_answer TEXT');
+// 12/6: undoing a set re-asks that exercise's joint pain and the muscle's feedback (answers kept to prefill)
+if (!hasCol('wex', 'joint_stale')) db.exec('ALTER TABLE wex ADD COLUMN joint_stale INTEGER NOT NULL DEFAULT 0');
+if (!hasCol('checkins', 'stale')) db.exec('ALTER TABLE checkins ADD COLUMN stale INTEGER NOT NULL DEFAULT 0');
 
 // ---------- one-time rebuilds after rule changes (PRAGMA user_version) ----------
 // v1 (11/29): progression rules learned from RP history. Upcoming workouts already built with the old
