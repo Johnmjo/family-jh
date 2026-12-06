@@ -269,6 +269,188 @@
     return out;
   }
 
+  // ---------- feedback progression (12/6, John's plan "Feedback drives every change") ----------
+  // An opt-in second rule set (Settings > Progression rules). Each week every exercise gets a move
+  // picked from last week's feedback, and every hard week is a net increase in estimated max:
+  //   A more weight, same reps · B more weight, fewer reps (only if the max still rises) ·
+  //   C same weight, +1 rep · D add a set · E smallest increase (+1 rep on the first set) ·
+  //   hold (moderate joint pain only) · F back off (joint pain "a lot" only).
+  // Focused (emphasized) muscles respond boldly; non-focused muscles take one move at most.
+  const REP_RANGES = { heavy: [5, 10], compound: [8, 15], isolation: [10, 20] };
+  function repRange(equipment, compound) {
+    if (!compound) return REP_RANGES.isolation.slice();
+    return ['Barbell', 'Smith machine'].includes(equipment) ? REP_RANGES.heavy.slice() : REP_RANGES.compound.slice();
+  }
+  // Brzycki, the usual second opinion to Epley; the two agree near 10 reps and drift apart far from it
+  function brzycki(weight, n) {
+    if (!(weight > 0) || !(n > 0)) return null;
+    return Number(weight) * 36 / (37 - Math.min(n, 30));
+  }
+  // The fewest reps at a load whose estimated max beats a set you did (strictly, by Epley). null if none fits.
+  function repsToBeat(load, prevLoad, prevReps) {
+    const p = e1rm(prevLoad, prevReps);
+    if (!(load > 0) || !p) return null;
+    for (let k = 1; k <= 50; k++) if (e1rm(load, k) > p * (1 + 1e-9)) return k;
+    return null;
+  }
+  // Rep target at a weight you picked instead of the plan's, at the same effort as the plan.
+  // Feedback rules add: a big change (over 15%) averages Epley and Brzycki, and the result must still
+  // beat last week's actual set (last = { weight, reps }), so a weight change never makes the week flat.
+  function effortReps(target, weight, rir, model, bodyweight, { last = null, feedback = false } = {}) {
+    const base = repsAt(target, weight, rir, model, bodyweight);
+    if (!feedback || base == null) return base;
+    const r = Math.max(0, Math.min(Number(rir) || 0, 5));
+    const effT = effectiveLoad(target.weight, model, bodyweight);
+    const effW = effectiveLoad(weight, model, bodyweight);
+    let reps = base;
+    if (Math.abs(effW / effT - 1) > 0.15) {
+      const n0 = Number(target.reps) + r;
+      const goal = (e1rm(effT, n0) + brzycki(effT, n0)) / 2;
+      let n = 1; while (n < 50 && (e1rm(effW, n) + brzycki(effW, n)) / 2 < goal - 1e-9) n++;
+      reps = Math.max(1, n - r);
+    }
+    if (last && last.reps > 0 && last.weight != null) {
+      const effL = effectiveLoad(last.weight, model, bodyweight);
+      const k = effL ? repsToBeat(effW, effL, last.reps) : null;
+      if (k != null && k > reps) reps = k;
+    }
+    return Math.max(1, Math.min(50, reps));
+  }
+  // The loadable weight that gives a rep count at the plan's effort (for "stay in your rep range")
+  function weightForReps(target, reps, rir, model, bodyweight) {
+    if (!target || !(target.reps > 0) || target.weight == null || model.kind === 'none') return null;
+    const r = Math.max(0, Math.min(Number(rir) || 0, 5));
+    const effT = effectiveLoad(target.weight, model, bodyweight);
+    if (!(effT > 0)) return null;
+    const max = e1rm(effT, target.reps, r);
+    const eff = weightFor(max, reps, r);
+    const bw = Number(bodyweight) || 0;
+    if (model.bodyweight === 'plus') return eff - bw <= 0 ? 0 : roundLoad(eff - bw, model, 'nearest');
+    if (model.bodyweight === 'assist') return bw ? roundLoad(Math.max(bw - eff, 0), model, 'nearest') : null;
+    return roundLoad(eff, model, 'nearest');
+  }
+
+  // The weight one step up: about 2.5% heavier, rounded to a loadable weight, at least one step.
+  function stepUp(W, model) {
+    const goal = W * 1.025;
+    const lo = roundLoad(goal, model, 'floor');
+    const hi = roundLoad(goal, model, 'ceil');
+    let up = hi != null && (lo == null || toH(hi) - toH(goal) <= toH(goal) - toH(lo)) ? hi : lo;
+    if (up == null || toH(up) <= toH(W)) up = roundLoad(W + 0.01, model, 'ceil');
+    return up != null && toH(up) > toH(W) ? up : null;
+  }
+  const B_MAX_JUMP = 0.06;
+  // One set's next target under a load move. size: normal | bigger | smallest. range: [lo, hi] reps.
+  function loadMove(did, model, { size = 'normal', range = [5, 30], bodyweight = null } = {}) {
+    if (!did || !(did.reps > 0)) return null;
+    const W = did.weight == null ? null : Number(did.weight);
+    const R = Number(did.reps);
+    const [lo, hi] = range;
+    const C = { weight: W, reps: R + 1, move: 'C' };
+    const C2 = { weight: W, reps: R + 2, move: 'C' };
+    const noLoad = model.kind === 'none' || model.bodyweight === 'assist' || W == null || !(W > 0);
+    if (noLoad) return size === 'bigger' ? C2 : C;
+    const up = stepUp(W, model);
+    if (up == null) return size === 'bigger' ? C2 : C;
+    const effW = effectiveLoad(W, model, bodyweight); const effU = effectiveLoad(up, model, bodyweight);
+    const jump = (up - W) / W;
+    const k = repsToBeat(effU, effW, R); // fewest reps at the heavier weight that still beat this set
+    const A = k != null && k <= R ? { weight: up, reps: R, move: 'A' } : null;
+    const B = k != null && k < R ? { weight: up, reps: k, move: 'B' } : null; // usually R - 1
+    const okA = A && jump <= MAX_JUMP + EPS;
+    const okB = B && jump <= B_MAX_JUMP + EPS && B.reps >= lo;
+    const atTop = R >= hi;
+    const gain = (m) => e1rm(effectiveLoad(m.weight, model, bodyweight), m.reps) / e1rm(effW, R);
+    if (size === 'smallest') {
+      const opts = [okA && A, okB && B, (!atTop || !(A || B)) && C].filter(Boolean);
+      if (!opts.length) opts.push(B || A);
+      return opts.reduce((a, b) => (gain(b) < gain(a) ? b : a));
+    }
+    let pick;
+    if (R <= 4 && !atTop) pick = C;
+    else if (atTop) pick = okA ? A : B || C; // top of the range: the weight goes up, reps refit to still beat this set
+    else if (okA) pick = A;
+    else if (okB) pick = B;
+    else pick = C;
+    if (size !== 'bigger') return pick;
+    // bigger: a weight move plus a rep, or the heavier weight even if the step is large
+    if (pick.move !== 'C') return pick.reps + 1 <= hi ? { ...pick, reps: pick.reps + 1 } : pick;
+    if (B && B.reps >= lo) return B;
+    if (A && R + 1 > hi) return A;
+    return C2;
+  }
+
+  // Next week's sets for a muscle under the feedback rules.
+  // strength: 'up' | 'down' | null (most of the muscle's exercises vs the week before, RIR-adjusted)
+  function feedbackSetsDelta({ pump, workload, priority, soreness, strength = null } = {}) {
+    const focused = priority === 'emphasize' || priority === 'focus';
+    const light = workload === 'easy' || workload === 'right';
+    let d = 0; let why = '';
+    if (!pump && !workload) return { delta: 0, why: 'Same sets: no check-in' };
+    if (workload === 'too_much') { d = focused ? 0 : -1; why = 'workload was too much'; }
+    else if (workload === 'pushed') {
+      if (focused || pump === 'great') { d = 0; why = 'pushed hard, holding steady'; }
+      else { d = -1; why = 'pushed hard without a great pump'; }
+    } else if (light && pump === 'low') { d = focused ? 2 : 1; why = `low pump, ${workload === 'easy' ? 'workload easy' : 'workload about right'}${focused ? ', focused muscle' : ''}`; }
+    else if (light && focused && strength !== 'down') { d = 1; why = `${pump || 'good'} pump, ${workload === 'easy' ? 'workload easy' : 'workload about right'}${strength === 'up' ? ', getting stronger' : ''}, focused muscle`; }
+    else { d = 0; why = 'workload about right'; }
+    if (d > 0 && strength === 'down') { d = 0; why = 'most exercises got weaker last week'; }
+    if (d > 0 && soreness === 'sore') { d = 0; why = 'still sore from last time'; }
+    if (d > 0 && priority === 'maintain') { d = 0; why = 'maintain muscle, sets stay low'; }
+    return { delta: d, why: (d > 0 ? `+${d} set${d > 1 ? 's' : ''}: ` : d < 0 ? '-1 set: ' : 'Same sets: ') + why };
+  }
+  // Which move an exercise gets next week. joint/jointPrev: none|low|moderate|severe for this
+  // exercise last week and the week before. missed/beat: reps short of / over target (worst / best set).
+  function feedbackMove({ priority, pump, workload, joint, jointPrev, missed = 0, beat = 0 } = {}) {
+    const focused = priority === 'emphasize' || priority === 'focus';
+    const sore = (j) => j === 'moderate' || j === 'severe';
+    if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter' };
+    if (joint === 'moderate') return { load: 'hold', sets: 0, swap: sore(jointPrev), why: `Holding steady: moderate joint pain${sore(jointPrev) ? ' two weeks running, consider a swap' : ''}` };
+    if (workload === 'too_much' || missed >= 2) {
+      const r = workload === 'too_much' ? 'workload was too much' : `missed the target by ${missed} reps`;
+      return { load: 'E', sets: !focused && missed >= 2 && workload !== 'too_much' ? -1 : 0, why: `E smallest increase: ${r}` };
+    }
+    if (workload === 'pushed') return focused ? { load: 'smallest', sets: 0, why: 'Smallest load move: pushed hard' } : { load: 'E', sets: 0, why: 'E smallest increase: pushed hard' };
+    if (beat >= 2 || workload === 'easy') {
+      const r = beat >= 2 ? `beat the target by ${beat}` : 'workload was easy';
+      return focused ? { load: 'bigger', sets: 0, why: `Bigger load move: ${r}` } : { load: 'normal', sets: 0, why: `Load move: ${r}` };
+    }
+    return { load: 'normal', sets: 0, why: 'Load move' };
+  }
+  // Apply an exercise's move to its sets. dids: last week's actual sets ({weight, reps} or null when
+  // not done), in order. Returns targets in the same order (null = keep the old target).
+  function applyMove(load, dids, model, { range, bodyweight } = {}) {
+    const firstDone = dids.findIndex((d) => d && d.reps > 0);
+    return dids.map((d, i) => {
+      if (!d || !(d.reps > 0)) return null;
+      if (load === 'hold') return { weight: d.weight, reps: d.reps, move: 'hold' };
+      if (load === 'E') return i === firstDone ? { weight: d.weight, reps: d.reps + 1, move: 'E' } : { weight: d.weight, reps: d.reps, move: 'E' };
+      if (load === 'F') {
+        if (d.weight == null || model.kind === 'none' || model.bodyweight === 'assist') return { weight: d.weight, reps: Math.max(1, d.reps - 2), move: 'F' };
+        let w = roundLoad(Number(d.weight) * 0.9, model, 'nearest');
+        if (w != null && w >= d.weight) w = roundLoad(Number(d.weight) - 0.01, model, 'floor');
+        return { weight: w, reps: d.reps, move: 'F' };
+      }
+      return loadMove(d, model, { size: load, range, bodyweight });
+    });
+  }
+  // Muscle-level strength vs the week before: each exercise's best set, RIR-adjusted.
+  // pairs: [[{weight,reps,rir} before, {weight,reps,rir} after], ...]
+  function strengthDirection(pairs, model, bodyweight) {
+    let up = 0; let down = 0; let n = 0;
+    for (const [a, b] of pairs) {
+      if (!a || !b) continue;
+      const ea = e1rm(effectiveLoad(a.weight, a.model || model || { kind: 'step' }, bodyweight) || a.reps, a.reps, a.rir);
+      const eb = e1rm(effectiveLoad(b.weight, b.model || model || { kind: 'step' }, bodyweight) || b.reps, b.reps, b.rir);
+      if (!ea || !eb) continue;
+      n++; if (eb > ea * 1.005) up++; else if (eb < ea * 0.995) down++;
+    }
+    if (!n) return null;
+    if (up * 2 > n) return 'up';
+    if (down * 2 > n) return 'down';
+    return 'flat';
+  }
+
   // ---------- trend badge ----------
   // how much stronger cur is than prev, as a ratio of estimated maxes (of reps when there's no load)
   function trendRatio(prev, cur, model, bodyweight) {
@@ -410,6 +592,7 @@
   return {
     DEFAULT_SETTINGS, DEFAULT_RAMP, isMyo, loadModel, roundLoad, platesPerSide, platesText, e1rm, weightFor, effectiveLoad,
     rirSchedule, repsAt, nextTarget, deloadTarget, targetRange, setsDelta, applySetsDelta, trend, trendRatio, exerciseTrend, historyMax, ageFactor,
-    fitWeight, suggestFromHistory, suggestFromSimilar, copyStart, expected1RM, ramp, nextAttempt, restState, clock,
+    fitWeight, suggestFromHistory, REP_RANGES, repRange, brzycki, repsToBeat, effortReps, weightForReps, stepUp, loadMove,
+    feedbackSetsDelta, feedbackMove, applyMove, strengthDirection, suggestFromSimilar, copyStart, expected1RM, ramp, nextAttempt, restState, clock,
   };
 });

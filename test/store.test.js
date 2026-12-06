@@ -11,6 +11,9 @@ const john = ensureMember('john@example.com');
 const kacey = ensureMember('kacey@example.com');
 const ex = (name) => db.prepare('SELECT * FROM exercises WHERE name=? AND owner_id IS NULL').get(name);
 const U = () => db.prepare('SELECT * FROM users WHERE id=?').get(john.id);
+// the older tests below check the classic (RP) rules; feedback is the default since 12/6
+S.updateSettings(U(), { progression: 'classic' });
+test('feedback rules are the default', () => { assert.equal(S.settingsOf(kacey).progression, 'feedback'); });
 
 function logAll(w, fn) {
   for (const x of w.exercises) for (const s of x.sets) {
@@ -335,3 +338,52 @@ test('one-time rebuild clears only untouched upcoming workouts, never week 1', (
   assert.equal(gen(b2.id), 0); assert.equal(wexCount(b2.id), 0);
   assert.equal(S.workoutView(U(), b2.id).exercises.length, 1);
 });
+
+test('feedback progression: moves from feedback, net increase, joint pain, and switching back', () => {
+  S.updateSettings(U(), { progression: 'feedback' });
+  const bench = ex('Bench Press (Medium Grip)') || ex('Machine Chest Press');
+  const curl = ex('Concentration Curl');
+  const id = S.createMeso(U(), { name: 'Feedback', weeks: 4, priorities: { Chest: 'emphasize' },
+    days: [{ label: 'A', slots: [{ exercise_id: bench.id, sets: 2, start: { weight: 190, reps: 6 } }, { exercise_id: curl.id, sets: 2, start: { weight: 25, reps: 12 } }] }] });
+  const v = S.mesoView(U(), id);
+  const [w1, w2, w3] = v.days[0].workouts;
+  let w = S.workoutView(U(), w1.id);
+  logAll(w, (x) => (x.exercise.name === bench.name ? { weight: 190, reps: 6 } : { weight: 25, reps: 12 }));
+  const curlX = w.exercises.find((x) => x.exercise.name === curl.name);
+  S.wexAction(U(), curlX.id, { action: 'jointAnswer', value: 'moderate' });
+  S.checkin(U(), w.id, { muscle: 'Chest', pump: 'low', workload: 'right' });
+  S.checkin(U(), w.id, { muscle: 'Biceps', pump: 'good', workload: 'right' });
+  S.workoutAction(U(), w.id, { action: 'finish' });
+  w = S.workoutView(U(), w2.id);
+  const b2 = w.exercises.find((x) => x.exercise.name === bench.name); const c2 = w.exercises.find((x) => x.exercise.name === curl.name);
+  assert.equal(b2.sets.length, 4, 'focused, low pump, right: +2 sets');
+  assert.ok(b2.sets.slice(0, 2).every((s) => E_(s, { weight: 190, reps: 6 }) > 1), 'bench goes up');
+  assert.match(b2.why, /^A: more weight/);
+  assert.match(b2.why, /Range 5–10/);
+  assert.deepEqual(c2.sets.map((s) => [s.target_weight, s.target_reps]), [[25, 12], [25, 12]], 'moderate joint pain holds');
+  assert.match(c2.why, /Holding steady/);
+  assert.deepEqual(b2.rep_range, [5, 10]);
+  // changing the weight: reps keep the effort and still beat last week's set
+  S.updateSet(U(), b2.sets[0].id, { weight: 185 });
+  const adj = S.workoutView(U(), w2.id).exercises.find((x) => x.exercise.name === bench.name).sets[0];
+  assert.ok(adj.adjusted); assert.ok(E_({ weight: 185, reps: adj.target_reps }, { weight: 190, reps: 6 }) > 1);
+  // week 2: curl moderate again -> swap suggested; bench too much -> E
+  w = S.workoutView(U(), w2.id);
+  logAll(w, (x, s) => (x.exercise.name === bench.name ? { weight: s.target_weight, reps: s.target_reps || 6 } : { weight: 25, reps: 12 }));
+  S.wexAction(U(), w.exercises.find((x) => x.exercise.name === curl.name).id, { action: 'jointAnswer', value: 'moderate' });
+  S.checkin(U(), w.id, { muscle: 'Chest', pump: 'good', workload: 'too_much' });
+  S.checkin(U(), w.id, { muscle: 'Biceps', pump: 'good', workload: 'right' });
+  S.workoutAction(U(), w.id, { action: 'finish', force: true });
+  const done2 = S.workoutView(U(), w2.id).exercises.find((x) => x.exercise.name === bench.name).sets;
+  w = S.workoutView(U(), w3.id);
+  const b3 = w.exercises.find((x) => x.exercise.name === bench.name); const c3 = w.exercises.find((x) => x.exercise.name === curl.name);
+  assert.equal(b3.sets.length, 4, 'focused + too much: sets hold');
+  assert.equal(b3.sets[0].target_reps, done2[0].reps + 1, 'E: +1 rep on the first set');
+  assert.equal(c3.joint_pain, 'flagged', 'moderate two weeks running suggests a swap');
+  // switching back to classic rebuilds the untouched week 3 with the old rules
+  S.updateSettings(U(), { progression: 'classic' });
+  const back = S.workoutView(U(), w3.id).exercises.find((x) => x.exercise.name === curl.name);
+  assert.deepEqual(back.sets.map((s) => s.target_reps), [13, 13], 'classic: +1 rep, joint pain ignored');
+  assert.equal(back.rep_range, null);
+});
+function E_(a, b) { const E = require('../server/engine'); return E.e1rm(a.target_weight ?? a.weight, a.target_reps ?? a.reps) / E.e1rm(b.weight, b.reps); }

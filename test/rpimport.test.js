@@ -14,7 +14,7 @@ const ex = (name, sets) => ({ name, position: 0, jointPain: 0, muscleGroupId: 1,
 const meso = (id, name, finished, weeks) => ({ id, name, unit: 'lb', microRirs: 2108, createdAt: '2026-09-01T00:00:00Z', finishedAt: finished ? '2026-10-20T00:00:00Z' : null, deletedAt: null, priorities: { 1: { muscleGroupId: 1, mgPriorityType: 'emphasize' } }, weeks });
 
 test('RP import: history, current meso, bodyweight lifts, idempotent', () => {
-  const u = ensureMember('rp@example.com'); const U = () => db.prepare('SELECT * FROM users WHERE id=?').get(u.id);
+  const u = ensureMember('rp@example.com'); const U = () => db.prepare('SELECT * FROM users WHERE id=?').get(u.id); S.updateSettings(U(), { progression: 'classic' }); // checks the classic rules
   const pending = { days: [day('pending', [])] };
   const data = [
     meso(1, 'Old', true, [{ days: [day('complete', [ex('Bench Press (Medium Grip)', [set(185, 8), set(185, 7), set(185, 0, 'skipped')]), ex('Assisted Pullup (Normal Grip)', [set(190, 7, 'complete', { bodyweight: 210 })]), ex('Pullup (Normal Grip)', [set(210, 5, 'complete', { bodyweight: 210 })])], [{ muscleGroupId: 1, pump: 0, workload: 1, soreness: -1 }])] }, pending, pending, pending]),

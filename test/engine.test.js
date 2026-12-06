@@ -213,3 +213,85 @@ test('exercise trend averages the logged sets against the same set numbers', () 
   assert.equal(down.dir, 'down'); assert.ok(down.pct < 0);
   assert.equal(E.exerciseTrend([[{ weight: 185, reps: 8 }, { weight: 185, reps: 8 }]], bar).dir, 'flat');
 });
+
+// ---------- feedback progression (12/6) ----------
+const cable = E.loadModel('Cable', LB);
+const gainOf = (a, b) => E.e1rm(b.weight, b.reps) / E.e1rm(a.weight, a.reps);
+test('feedback load moves: A, B, C and the rep range', () => {
+  assert.deepEqual(E.loadMove({ weight: 190, reps: 6 }, bar, { range: [5, 10] }), { weight: 195, reps: 6, move: 'A' });
+  // dumbbells: 15 -> 20 is a 33% step, so +1 rep inside the range...
+  assert.deepEqual(E.loadMove({ weight: 15, reps: 14 }, db, { range: [10, 20] }), { weight: 15, reps: 15, move: 'C' });
+  // ...and at the top of the range the weight goes up, reps refit so the max still rises
+  const top = E.loadMove({ weight: 15, reps: 20 }, db, { range: [10, 20] });
+  assert.equal(top.weight, 20); assert.ok(top.reps < 20 && gainOf({ weight: 15, reps: 20 }, top) > 1);
+  // B: a 4-6% step with one rep fewer, only when the max still rises
+  const b = E.loadMove({ weight: 100, reps: 12 }, cable, { range: [8, 15] }); // 105 is a 5% step
+  assert.deepEqual(b, { weight: 105, reps: 11, move: 'B' });
+  // bigger takes two steps; smallest takes the least gain
+  assert.deepEqual(E.loadMove({ weight: 190, reps: 6 }, bar, { range: [5, 10], size: 'bigger' }), { weight: 195, reps: 7, move: 'A' });
+  assert.equal(E.loadMove({ weight: 55, reps: 13 }, cable, { range: [10, 20], size: 'smallest' }).move, 'C');
+  // bodyweight only: reps
+  assert.deepEqual(E.loadMove({ weight: null, reps: 10 }, E.loadModel('Bodyweight only', LB), {}), { weight: null, reps: 11, move: 'C' });
+});
+test('feedback: every load move beats the set it came from', () => {
+  for (const [m, range] of [[bar, [5, 10]], [db, [10, 20]], [cable, [8, 15]], [mach, [8, 15]]]) {
+    for (let w = 10; w <= 300; w += 7.5) for (let r = 3; r <= 22; r++) for (const size of ['normal', 'bigger', 'smallest']) {
+      const did = { weight: E.roundLoad(w, m), reps: r };
+      const t = E.loadMove(did, m, { range, size });
+      assert.ok(gainOf(did, t) > 1, `${JSON.stringify(did)} ${size} -> ${JSON.stringify(t)}`);
+    }
+  }
+});
+test('feedback: which move per exercise', () => {
+  const F = (o) => E.feedbackMove({ priority: 'grow', pump: 'good', workload: 'right', ...o });
+  assert.equal(F({ joint: 'severe' }).load, 'F'); assert.equal(F({ joint: 'severe' }).sets, -1);
+  assert.equal(F({ joint: 'moderate' }).load, 'hold'); assert.equal(F({ joint: 'moderate' }).swap, false);
+  assert.equal(F({ joint: 'moderate', jointPrev: 'moderate' }).swap, true);
+  assert.equal(F({ workload: 'too_much' }).load, 'E');
+  assert.deepEqual([F({ missed: 2 }).load, F({ missed: 2 }).sets], ['E', -1]);
+  assert.deepEqual([F({ missed: 2, priority: 'emphasize' }).load, F({ missed: 2, priority: 'emphasize' }).sets], ['E', 0]);
+  assert.equal(F({ workload: 'pushed' }).load, 'E');
+  assert.equal(F({ workload: 'pushed', priority: 'emphasize' }).load, 'smallest');
+  assert.equal(F({ workload: 'easy' }).load, 'normal');
+  assert.equal(F({ workload: 'easy', priority: 'emphasize' }).load, 'bigger');
+  assert.equal(F({ beat: 2, priority: 'emphasize' }).load, 'bigger');
+  assert.equal(F({}).load, 'normal');
+});
+test('feedback: sets per muscle', () => {
+  const D = (o) => E.feedbackSetsDelta({ priority: 'grow', pump: 'good', workload: 'right', ...o }).delta;
+  assert.equal(D({ pump: 'low' }), 1);
+  assert.equal(D({ pump: 'low', priority: 'emphasize' }), 2);
+  assert.equal(D({ priority: 'emphasize' }), 1);
+  assert.equal(D({ priority: 'emphasize', strength: 'down' }), 0);
+  assert.equal(D({ pump: 'low', strength: 'down' }), 0);
+  assert.equal(D({}), 0);
+  assert.equal(D({ workload: 'pushed' }), -1);
+  assert.equal(D({ workload: 'pushed', pump: 'great' }), 0);
+  assert.equal(D({ workload: 'pushed', priority: 'emphasize' }), 0);
+  assert.equal(D({ workload: 'too_much' }), -1);
+  assert.equal(D({ workload: 'too_much', priority: 'emphasize' }), 0);
+  assert.equal(D({ pump: 'low', priority: 'maintain' }), 0);
+  assert.equal(D({ pump: 'low', soreness: 'sore' }), 0);
+});
+test('feedback: E, hold and back off', () => {
+  const dids = [{ weight: 190, reps: 6 }, { weight: 190, reps: 6 }, null];
+  assert.deepEqual(E.applyMove('E', dids, bar).map((t) => t && [t.weight, t.reps]), [[190, 7], [190, 6], null]);
+  assert.deepEqual(E.applyMove('hold', dids, bar).map((t) => t && [t.weight, t.reps]), [[190, 6], [190, 6], null]);
+  const f = E.applyMove('F', dids, bar)[0];
+  assert.ok(f.weight <= 171 && f.weight >= 165, `F -> ${f.weight}`);
+});
+test('feedback: changing the weight keeps the effort and still beats last week', () => {
+  // classic rules unchanged
+  assert.equal(E.effortReps({ weight: 195, reps: 6 }, 185, 1, bar, null), E.repsAt({ weight: 195, reps: 6 }, 185, 1, bar));
+  // must beat last week's 185 x 9
+  assert.equal(E.effortReps({ weight: 195, reps: 6 }, 185, 1, bar, null, { feedback: true, last: { weight: 185, reps: 9 } }), 10);
+  // a big drop blends Epley with Brzycki (fewer reps than Epley alone at high reps)
+  const ep = E.repsAt({ weight: 195, reps: 6 }, 135, 1, bar);
+  const bl = E.effortReps({ weight: 195, reps: 6 }, 135, 1, bar, null, { feedback: true });
+  assert.ok(bl < ep && bl >= 15, `${bl} vs ${ep}`);
+  assert.equal(E.weightForReps({ weight: 195, reps: 6 }, 6, 1, bar), 195);
+});
+test('feedback: back off is about 10%, to the nearest loadable weight below', () => {
+  const ez = E.applyMove('F', [{ weight: 60, reps: 10 }], bar)[0];
+  assert.equal(ez.weight, 55);
+});

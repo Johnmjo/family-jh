@@ -3,7 +3,7 @@
 // or change anyone else's training.
 const fs = require('fs');
 const path = require('path');
-const { db } = require('./db');
+const { db, rebuildStale } = require('./db');
 const E = require('./engine');
 const H = require('./howto');
 
@@ -22,7 +22,7 @@ function defaultSettings(units = 'lb') {
   return {
     ...E.DEFAULT_SETTINGS[units], theme: 'dark', autoMatch: true, preferredEquipment: EQUIPMENT.slice(), filterPreferred: true,
     restCompound: 180, restIsolation: 120, chime: true, ramp: E.DEFAULT_RAMP.map((r) => ({ ...r })), suggestions: true, roughGuesses: true,
-    setCap: 8, startSets: 2,
+    setCap: 8, startSets: 2, progression: 'feedback',
   };
 }
 function settingsOf(user) { const s = J(user.settings, {}); return { ...defaultSettings(s.units === 'kg' ? 'kg' : 'lb'), ...s }; }
@@ -35,6 +35,7 @@ function updateSettings(user, body) {
   for (const k of nums) if (b[k] !== undefined) { const v = num(b[k]); if (v == null || v < 0 || v > 2000) throw new Bad(`Check ${k}`); next[k] = v; }
   for (const k of ['autoMatch', 'chime', 'suggestions', 'roughGuesses', 'filterPreferred']) if (b[k] !== undefined) next[k] = !!b[k];
   if (b.theme) next.theme = b.theme === 'light' ? 'light' : 'dark';
+  if (b.progression !== undefined) next.progression = b.progression === 'classic' ? 'classic' : 'feedback';
   if (Array.isArray(b.plates)) {
     const p = b.plates.map(num).filter((x) => x > 0 && x <= 100);
     if (!p.length) throw new Bad('Add at least one plate size');
@@ -62,7 +63,11 @@ function updateSettings(user, body) {
   }
   if (b.name !== undefined) { const n = str(b.name, 40); if (n) db.prepare('UPDATE users SET name=? WHERE id=?').run(n, user.id); }
   if (b.units) next.units = b.units === 'kg' ? 'kg' : 'lb';
-  db.prepare('UPDATE users SET settings=? WHERE id=?').run(JSON.stringify(next), user.id);
+  db.transaction(() => {
+    db.prepare('UPDATE users SET settings=? WHERE id=?').run(JSON.stringify(next), user.id);
+    // switching rule sets rebuilds upcoming weeks that are built but untouched, so the switch is instant both ways
+    if (next.progression !== cur.progression) rebuildStale(user.id);
+  })();
   return next;
 }
 
@@ -76,6 +81,9 @@ function exercise(user, id) {
 function isCompound(e) {
   return ['Barbell', 'Smith machine'].includes(e.equipment) || ['bench', 'smith_press', 'db_press', 'machine_chest', 'dip', 'pulldown', 'pullup', 'row_bb', 'row_db', 'row_machine', 'ohp', 'squat', 'leg_press', 'split_squat', 'deadlift', 'rdl', 'good_morning', 'hip_thrust', 'close_grip'].includes(e.family);
 }
+// Rep range for the feedback rules: a compound movement by its family (a barbell curl is still an isolation)
+const COMPOUND_FAMILIES = ['bench', 'smith_press', 'db_press', 'machine_chest', 'dip', 'pulldown', 'pullup', 'row_bb', 'row_db', 'row_machine', 'ohp', 'squat', 'leg_press', 'split_squat', 'deadlift', 'rdl', 'good_morning', 'hip_thrust', 'close_grip'];
+function repRangeOf(e) { return E.repRange(e.equipment, COMPOUND_FAMILIES.includes(e.family)); }
 function defaultRest(user, e) { const s = settingsOf(user); return isCompound(e) ? s.restCompound : s.restIsolation; }
 function howToOf(e) {
   if (e.owner_id) return J(e.howto, { setup: [], steps: [], cues: [], mistakes: [], muscles: [e.muscle] });
@@ -340,7 +348,9 @@ function generate(user, w) {
   const byMuscle = {};
   plan.forEach((p, i) => { (byMuscle[p.x.muscle] = byMuscle[p.x.muscle] || []).push(i); });
   const why = {};
-  if (!isDeload) {
+  const fb = !isDeload && s.progression === 'feedback';
+  if (fb) feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, rirs, s, why });
+  else if (!isDeload) {
     for (const [mus, idx] of Object.entries(byMuscle)) {
       const c = checks[mus];
       if (!c) { why[mus] = 'Same sets: no check-in last week'; continue; }
@@ -358,7 +368,7 @@ function generate(user, w) {
       const sameEx = exId === p.x.exercise_id;
       const count = isDeload ? Math.min(2, p.count) : p.count;
       const xid = Number(db.prepare('INSERT INTO wex(workout_id,pos,exercise_id,muscle,start_sets,rest_goal,why,plan_1rm) VALUES(?,?,?,?,?,?,?,?)')
-        .run(w.id, pos, exId, p.x.muscle, p.x.start_sets, p.x.rest_goal, isDeload ? 'Deload: 2 easy sets, about 90% weight' : why[p.x.muscle] || null, 0).lastInsertRowid);
+        .run(w.id, pos, exId, p.x.muscle, p.x.start_sets, p.x.rest_goal, isDeload ? 'Deload: 2 easy sets, about 90% weight' : (fb && sameEx && p.why) || why[p.x.muscle] || null, 0).lastInsertRowid);
       // the working sets from last week, the attempt of a 1RM test counting as the set it replaced
       const src = sameEx ? p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt')) : [];
       let first = null;
@@ -377,6 +387,8 @@ function generate(user, w) {
             const base = did || (t.target_reps ? { weight: t.target_weight, reps: t.target_reps } : null);
             const d = base ? E.deloadTarget(base, model) : null;
             tw = d ? d.weight : t.target_weight; tr = d ? d.reps : null;
+          } else if (did && fb && p.targets && p.targets[i]) {
+            tw = p.targets[i].weight; tr = p.targets[i].reps;
           } else if (did) {
             const n = E.nextTarget(did, model); tw = n.weight; tr = n.reps;
           } else if (t.kind === 'attempt') {
@@ -386,7 +398,8 @@ function generate(user, w) {
         } else if (src.length) {
           // an added set: same weight as the set before, effort target only
           const last = src[src.length - 1];
-          tw = last.done && last.weight != null ? E.nextTarget({ weight: last.weight, reps: last.reps || 1 }, model).weight : last.target_weight; tr = null;
+          const lastT = fb && p.targets ? p.targets[src.length - 1] : null;
+          tw = lastT ? lastT.weight : last.done && last.weight != null ? E.nextTarget({ weight: last.weight, reps: last.reps || 1 }, model).weight : last.target_weight; tr = null;
         } else if (first) { tw = first.weight; tr = first.reps; }
         if (model.kind === 'none') tw = null;
         const range = tw != null ? E.targetRange(tw, model) : null;
@@ -394,10 +407,85 @@ function generate(user, w) {
           .run(xid, i, kind, tw, tr, range ? range[0] : null, range ? range[1] : null);
       }
       // joint pain carries a swap hint
-      if (p.x.joint_pain === 'painful') db.prepare('UPDATE wex SET joint_pain=? WHERE id=?').run('flagged', xid);
+      if (p.x.joint_pain === 'painful' || (fb && p.swap)) db.prepare('UPDATE wex SET joint_pain=? WHERE id=?').run('flagged', xid);
     });
     db.prepare('UPDATE workouts SET generated=1, label=? WHERE id=?').run(prev.label, w.id);
   })();
+}
+
+// Feedback progression (Settings > Progression rules > Feedback, John's 12/5 plan): each exercise gets
+// a move from last week's feedback and every hard week is a net increase. Fills plan[i].count,
+// plan[i].targets (one per last-week set), plan[i].why and plan[i].swap; why[muscle] as a fallback.
+function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, rirs, s, why }) {
+  const bw = prev.bodyweight || latestBodyweight(user);
+  const before = w.week >= 3 ? db.prepare('SELECT * FROM workouts WHERE meso_id=? AND day_id=? AND week=?').get(w.meso_id, w.day_id, w.week - 2) : null;
+  const rirPrev = rirs[prev.week - 1] ?? 0; const rirBefore = before ? rirs[before.week - 1] ?? 0 : 0;
+  const bestOf = (sets, rir) => {
+    let best = null;
+    for (const t of sets) {
+      if (!t.done || !(t.reps > 0) || t.skipped || E.isMyo(t) || t.kind === 'warmup' || t.kind === 'attempt') continue;
+      const e = E.e1rm(t.weight > 0 ? t.weight : t.reps, t.reps, rir);
+      if (e && (!best || e > best.e)) best = { e, weight: t.weight, reps: t.reps, rir };
+    }
+    return best;
+  };
+  for (const p of plan) {
+    const e = exercise(user, p.x.orig_exercise_id || p.x.exercise_id);
+    p.e = e; p.model = E.loadModel(e.equipment, s); p.range = repRangeOf(e);
+    // the same exercise the week before (for strength direction and joint pain two weeks running)
+    p.bx = before ? db.prepare('SELECT * FROM wex WHERE workout_id=? AND exercise_id=? AND removed=0 ORDER BY pos LIMIT 1').get(before.id, p.x.exercise_id) : null;
+  }
+  for (const [mus, idx] of Object.entries(byMuscle)) {
+    const c = checks[mus] || {};
+    const priority = priorities[mus] || 'grow';
+    const pairs = [];
+    for (const i of idx) {
+      const p = plan[i];
+      if (!p.bx) continue;
+      const a = bestOf(db.prepare('SELECT * FROM sets WHERE wex_id=?').all(p.bx.id), rirBefore);
+      const b = bestOf(p.work, rirPrev);
+      if (a && b) pairs.push([{ ...a, model: p.model }, { ...b, model: p.model }]);
+    }
+    const strength = E.strengthDirection(pairs, null, bw);
+    const d = E.feedbackSetsDelta({ pump: c.pump, workload: c.workload, priority, soreness: c.soreness, strength });
+    why[mus] = d.why;
+    const counts = E.applySetsDelta(idx.map((i) => plan[i].count), d.delta, s.setCap);
+    idx.forEach((i, k) => {
+      const p = plan[i];
+      p.count0 = p.count;
+      p.count = counts[k];
+      // how last week's sets went against their targets
+      let missed = 0; let beat = null; let any = false;
+      for (const t of p.work) {
+        if (!t.done || !(t.reps > 0) || !t.target_reps || t.kind === 'attempt' || E.isMyo(t)) continue;
+        const need = t.weight == null || t.target_weight == null || t.weight === t.target_weight ? t.target_reps
+          : E.repsAt({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirPrev, p.model, bw) ?? t.target_reps;
+        any = true;
+        missed = Math.max(missed, need - t.reps);
+        beat = beat == null ? t.reps - need : Math.min(beat, t.reps - need); // every set has to beat it
+      }
+      const joint = p.x.joint_answer || (p.x.joint_pain === 'painful' ? 'moderate' : null);
+      const jointPrev = p.bx ? p.bx.joint_answer || (p.bx.joint_pain === 'painful' ? 'moderate' : null) : null;
+      const mv = E.feedbackMove({ priority, pump: c.pump, workload: c.workload, joint, jointPrev, missed, beat: any ? Math.max(0, beat) : 0 });
+      // non-focused muscles take one move at most: with an added set, the load only nudges up (E + D)
+      const focused = priority === 'emphasize' || priority === 'focus';
+      if (!focused && counts[k] > p.count0 && mv.load === 'normal') { mv.load = 'E'; mv.why = 'E smallest increase: a set was added instead'; }
+      if (mv.sets < 0) p.count = Math.max(1, p.count + mv.sets);
+      p.swap = !!mv.swap;
+      const dids = p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt'))
+        .map((t) => (t.done && t.reps > 0 && !t.skipped && t.kind !== 'attempt' ? { weight: t.weight, reps: t.reps } : null));
+      p.targets = E.applyMove(mv.load, dids, p.model, { range: p.range, bodyweight: bw });
+      const first = p.targets.find(Boolean);
+      const firstDid = dids.find(Boolean);
+      const u = s.units || 'lb';
+      const show = (t) => (t.weight != null && p.model.kind !== 'none' ? `${t.weight} × ${t.reps}` : `${t.reps} reps`);
+      const step = first && firstDid ? ` (${show(firstDid)} → ${show(first)}${first.weight != null && firstDid.weight != null && first.weight !== firstDid.weight ? ` ${u}` : ''})` : '';
+      const LABEL = { A: 'A: more weight, same reps', B: 'B: more weight, fewer reps', C: 'C: same weight, +1 rep' };
+      const reason = mv.why.includes(': ') ? mv.why.slice(mv.why.indexOf(': ') + 2) : '';
+      const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
+      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
+    });
+  }
 }
 
 // ---------- workout view ----------
@@ -434,10 +522,10 @@ function trendBaseline(user, m, w, exerciseId, starts = mesoStarts(user)) {
 }
 // Did a logged set meet its target? Same weight: reps at or above the target. Another weight: reps at
 // or above what that weight needs for the same effort. Sets with no rep target (effort only) give null.
-function hitTarget(t, rir, model, bw) {
+function hitTarget(t, rir, model, bw, opts = {}) {
   if (!t.done || !t.target_reps || !(t.reps > 0)) return null;
   if (t.weight == null || t.target_weight == null || t.weight === t.target_weight) return t.reps >= t.target_reps;
-  const need = E.repsAt({ weight: t.target_weight, reps: t.target_reps }, t.weight, rir, model, bw);
+  const need = E.effortReps({ weight: t.target_weight, reps: t.target_reps }, t.weight, rir, model, bw, opts);
   return need == null ? null : t.reps >= need;
 }
 function workoutView(user, id) {
@@ -450,6 +538,8 @@ function workoutView(user, id) {
   const priorities = J(m.priorities, {});
   const bw = w.bodyweight || latestBodyweight(user);
   const prevW = db.prepare('SELECT id FROM workouts WHERE meso_id=? AND day_id=? AND week=?').get(w.meso_id, w.day_id, w.week - 1);
+  const fbOn = s.progression === 'feedback';
+  const isDeloadW = !!m.deload && w.week === m.weeks;
   let ex = [];
   if (w.generated) {
     const starts = mesoStarts(user);
@@ -476,12 +566,12 @@ function workoutView(user, id) {
         let adj = null;
         const echo = !t.done && t.reps != null && t.reps === t.target_reps; // reps saved as a copy of the plan
         if (isWork && !t.done && !t.skipped && (t.reps == null || echo) && t.weight != null && t.target_weight != null && t.target_reps && t.weight !== t.target_weight) {
-          adj = E.repsAt({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirs[w.week - 1], model, bw);
+          adj = E.effortReps({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn });
         }
         return {
           ...t, reps: adj != null && echo ? null : t.reps, last: l, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
           trend: t.done && tb && isWork ? E.trend(tb, { weight: t.weight, reps: t.reps }, model, bw) : null,
-          on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw) : null,
+          on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn }) : null,
           plates: model.kind === 'plates' && (t.weight ?? t.target_weight) != null ? E.platesPerSide(t.weight ?? t.target_weight, model) : null,
         };
       });
@@ -493,6 +583,7 @@ function workoutView(user, id) {
         rest_goal: x.rest_goal || defaultRest(user, e), suggestion: J(x.suggestion, null), model,
         bodyweight: model.bodyweight ? bw : null,
         trend: E.exerciseTrend(pairs, model, bw),
+        rep_range: fbOn ? repRangeOf(e) : null,
       };
     });
   } else {
