@@ -471,7 +471,8 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const focused = priority === 'emphasize' || priority === 'focus';
       if (!focused && counts[k] > p.count0 && mv.load === 'normal') { mv.load = 'E'; mv.why = 'E smallest increase: a set was added instead'; }
       // a held or backed-off exercise takes no added sets (moderate joint pain holds that exercise steady)
-      if ((mv.load === 'hold' || mv.load === 'F') && p.count > p.count0) p.count = p.count0;
+      let noAdd = false;
+      if ((mv.load === 'hold' || mv.load === 'F') && p.count > p.count0) { p.count = p.count0; noAdd = true; }
       if (mv.sets < 0) p.count = Math.max(1, p.count + mv.sets);
       p.swap = !!mv.swap;
       const dids = p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt'))
@@ -485,7 +486,7 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const LABEL = { A: 'A: more weight, same reps', B: 'B: more weight, fewer reps', C: 'C: same weight, +1 rep' };
       const reason = mv.why.includes(': ') ? mv.why.slice(mv.why.indexOf(': ') + 2) : '';
       const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
-      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
+      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : noAdd ? 'Same sets: no added set while joints hurt' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
 }
