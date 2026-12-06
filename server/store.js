@@ -452,6 +452,7 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
     const counts = E.applySetsDelta(idx.map((i) => plan[i].count), d.delta, s.setCap);
     idx.forEach((i, k) => {
       const p = plan[i];
+      p.count0 = p.count;
       p.count = counts[k];
       // how last week's sets went against their targets
       let missed = 0; let beat = null; let any = false;
@@ -466,6 +467,9 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const joint = p.x.joint_answer || (p.x.joint_pain === 'painful' ? 'moderate' : null);
       const jointPrev = p.bx ? p.bx.joint_answer || (p.bx.joint_pain === 'painful' ? 'moderate' : null) : null;
       const mv = E.feedbackMove({ priority, pump: c.pump, workload: c.workload, joint, jointPrev, missed, beat: any ? Math.max(0, beat) : 0 });
+      // non-focused muscles take one move at most: with an added set, the load only nudges up (E + D)
+      const focused = priority === 'emphasize' || priority === 'focus';
+      if (!focused && counts[k] > p.count0 && mv.load === 'normal') { mv.load = 'E'; mv.why = 'E smallest increase: a set was added instead'; }
       if (mv.sets < 0) p.count = Math.max(1, p.count + mv.sets);
       p.swap = !!mv.swap;
       const dids = p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt'))
@@ -479,7 +483,7 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const LABEL = { A: 'A: more weight, same reps', B: 'B: more weight, fewer reps', C: 'C: same weight, +1 rep' };
       const reason = mv.why.includes(': ') ? mv.why.slice(mv.why.indexOf(': ') + 2) : '';
       const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
-      p.why = `${head}${step}${mv.sets < 0 ? ', one set fewer' : ''}. ${d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
+      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
 }

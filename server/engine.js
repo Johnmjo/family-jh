@@ -404,7 +404,7 @@
   function feedbackMove({ priority, pump, workload, joint, jointPrev, missed = 0, beat = 0 } = {}) {
     const focused = priority === 'emphasize' || priority === 'focus';
     const sore = (j) => j === 'moderate' || j === 'severe';
-    if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter and one set fewer' };
+    if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter' };
     if (joint === 'moderate') return { load: 'hold', sets: 0, swap: sore(jointPrev), why: `Holding steady: moderate joint pain${sore(jointPrev) ? ' two weeks running, consider a swap' : ''}` };
     if (workload === 'too_much' || missed >= 2) {
       const r = workload === 'too_much' ? 'workload was too much' : `missed the target by ${missed} reps`;
@@ -427,7 +427,7 @@
       if (load === 'E') return i === firstDone ? { weight: d.weight, reps: d.reps + 1, move: 'E' } : { weight: d.weight, reps: d.reps, move: 'E' };
       if (load === 'F') {
         if (d.weight == null || model.kind === 'none' || model.bodyweight === 'assist') return { weight: d.weight, reps: Math.max(1, d.reps - 2), move: 'F' };
-        let w = roundLoad(Number(d.weight) * 0.9, model, 'floor');
+        let w = roundLoad(Number(d.weight) * 0.9, model, 'nearest');
         if (w != null && w >= d.weight) w = roundLoad(Number(d.weight) - 0.01, model, 'floor');
         return { weight: w, reps: d.reps, move: 'F' };
       }

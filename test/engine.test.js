@@ -291,3 +291,7 @@ test('feedback: changing the weight keeps the effort and still beats last week',
   assert.ok(bl < ep && bl >= 15, `${bl} vs ${ep}`);
   assert.equal(E.weightForReps({ weight: 195, reps: 6 }, 6, 1, bar), 195);
 });
+test('feedback: back off is about 10%, to the nearest loadable weight below', () => {
+  const ez = E.applyMove('F', [{ weight: 60, reps: 10 }], bar)[0];
+  assert.equal(ez.weight, 55);
+});
