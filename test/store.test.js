@@ -387,3 +387,32 @@ test('feedback progression: moves from feedback, net increase, joint pain, and s
   assert.equal(back.rep_range, null);
 });
 function E_(a, b) { const E = require('../server/engine'); return E.e1rm(a.target_weight ?? a.weight, a.target_reps ?? a.reps) / E.e1rm(b.weight, b.reps); }
+
+test('undoing a set re-asks feedback (answers kept to prefill); editing feedback later updates it', () => {
+  S.updateSettings(U(), { progression: 'feedback' });
+  const press = ex('Machine Chest Press');
+  const id = S.createMeso(U(), { name: 'Undo', weeks: 4, priorities: {}, days: [{ label: 'A', slots: [{ exercise_id: press.id, sets: 2, start: { weight: 100, reps: 10 } }] }] });
+  const [w1, w2] = S.mesoView(U(), id).days[0].workouts;
+  let w = S.workoutView(U(), w1.id);
+  logAll(w, () => ({ weight: 100, reps: 10 }));
+  const x = w.exercises[0];
+  S.checkin(U(), w.id, { muscle: 'Chest', pump: 'good', workload: 'right', exJoints: { [x.id]: 'none' } });
+  S.updateSet(U(), x.sets[1].id, { done: false });
+  w = S.workoutView(U(), w1.id);
+  assert.equal(w.checkins.find((c) => c.muscle === 'Chest').stale, 1);
+  assert.equal(w.checkins.find((c) => c.muscle === 'Chest').pump, 'good', 'kept to prefill');
+  assert.equal(w.exercises[0].joint_stale, 1);
+  S.updateSet(U(), x.sets[1].id, { done: true });
+  S.checkin(U(), w.id, { muscle: 'Chest', pump: 'low', workload: 'right', exJoints: { [x.id]: 'moderate' } });
+  w = S.workoutView(U(), w1.id);
+  assert.equal(w.checkins.find((c) => c.muscle === 'Chest').stale, 0);
+  assert.equal(w.exercises[0].joint_stale, 0);
+  S.workoutAction(U(), w.id, { action: 'finish' });
+  // after finishing, an edit changes the answers and next week rebuilds from them
+  assert.equal(S.workoutView(U(), w2.id).exercises[0].sets.length, 2, 'moderate joint pain: hold, no added set');
+  S.checkin(U(), w1.id, { muscle: 'Chest', pump: 'low', workload: 'right', exJoints: { [x.id]: 'none' } });
+  const n2 = S.workoutView(U(), w2.id).exercises[0];
+  assert.equal(n2.sets.length, 3, 'low pump now adds a set');
+  assert.equal(S.workoutView(U(), w1.id).exercises[0].joint_answer, 'none');
+  S.updateSettings(U(), { progression: 'classic' });
+});

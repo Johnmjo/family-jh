@@ -470,6 +470,9 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       // non-focused muscles take one move at most: with an added set, the load only nudges up (E + D)
       const focused = priority === 'emphasize' || priority === 'focus';
       if (!focused && counts[k] > p.count0 && mv.load === 'normal') { mv.load = 'E'; mv.why = 'E smallest increase: a set was added instead'; }
+      // a held or backed-off exercise takes no added sets (moderate joint pain holds that exercise steady)
+      let noAdd = false;
+      if ((mv.load === 'hold' || mv.load === 'F') && p.count > p.count0) { p.count = p.count0; noAdd = true; }
       if (mv.sets < 0) p.count = Math.max(1, p.count + mv.sets);
       p.swap = !!mv.swap;
       const dids = p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt'))
@@ -483,7 +486,7 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const LABEL = { A: 'A: more weight, same reps', B: 'B: more weight, fewer reps', C: 'C: same weight, +1 rep' };
       const reason = mv.why.includes(': ') ? mv.why.slice(mv.why.indexOf(': ') + 2) : '';
       const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
-      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
+      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : noAdd ? 'Same sets: no added set while joints hurt' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
 }
@@ -657,6 +660,8 @@ function updateSet(user, id, b) {
     }
   });
   tx();
+  // undoing a logged set: that exercise's joint pain and the muscle's feedback are asked again once it's done again
+  if (st.done && !done && st.kind !== 'warmup') reaskFeedback(st);
   const wk = db.prepare('SELECT * FROM workouts WHERE id=?').get(st.workout_id);
   if (wk && wk.status !== 'pending') refreshNext(wk);
   const pr = done && !st.done ? checkPR(user, st.exercise_id, id) : null;
@@ -679,6 +684,10 @@ function checkPR(user, exerciseId, setId) {
   const sameW = prior.filter((p) => p.weight === cur.weight);
   if (sameW.length && cur.reps > Math.max(...sameW.map((p) => p.reps))) out.push(`Most reps at ${cur.weight}: ${cur.reps}`);
   return out.length ? out : null;
+}
+function reaskFeedback(st) {
+  db.prepare('UPDATE wex SET joint_stale=1 WHERE id=? AND joint_answer IS NOT NULL').run(st.wex_id);
+  db.prepare('UPDATE checkins SET stale=1 WHERE workout_id=? AND muscle=? AND (pump IS NOT NULL OR workload IS NOT NULL)').run(st.workout_id, st.muscle);
 }
 function setAction(user, id, b) {
   const st = setOf(user, id);
@@ -831,10 +840,10 @@ const JOINT_ANSWERS = ['none', 'low', 'moderate', 'severe'];
 // one exercise's answer today: kept as given, and mapped onto its joint_pain flag
 function applyJoint(x, answer) {
   const lvl = jointLevel(answer); if (!lvl) return;
-  if (JOINT_ANSWERS.includes(answer)) db.prepare('UPDATE wex SET joint_answer=? WHERE id=?').run(answer, x.id);
+  if (JOINT_ANSWERS.includes(answer)) db.prepare('UPDATE wex SET joint_answer=?, joint_stale=0 WHERE id=?').run(answer, x.id);
   // no pain today clears today's own answer, but leaves a flag carried over from last week
   if (lvl === 'fine') { if (x.joint_pain === 'some' || x.joint_pain === 'painful') db.prepare('UPDATE wex SET joint_pain=NULL WHERE id=?').run(x.id); return; }
-  if (lvl === 'some' && x.joint_pain && x.joint_pain !== 'some') return; // don't downgrade a flag
+  if (lvl === 'some' && x.joint_pain === 'flagged') return; // don't downgrade last week's flag (today's answer can be changed)
   db.prepare('UPDATE wex SET joint_pain=? WHERE id=?').run(lvl, x.id);
 }
 // the muscle's check-in keeps the worst joint answer of its exercises today
@@ -862,7 +871,7 @@ function checkin(user, workoutId, b) {
   for (const p of per) if (joints == null || JOINT_RANK[p.lvl] > JOINT_RANK[joints]) joints = p.lvl;
   db.transaction(() => {
     db.prepare(`INSERT INTO checkins(workout_id,muscle,pump,workload,joints,created_at) VALUES(?,?,?,?,?,?)
-      ON CONFLICT(workout_id,muscle) DO UPDATE SET pump=excluded.pump, workload=excluded.workload, joints=excluded.joints`)
+      ON CONFLICT(workout_id,muscle) DO UPDATE SET pump=excluded.pump, workload=excluded.workload, joints=excluded.joints, stale=0`)
       .run(w.id, muscle, pick(b.pump, ['low', 'good', 'great']), pick(b.workload, ['easy', 'right', 'pushed', 'too_much']), joints, now());
     if (per.length) {
       for (const { x, v } of per) applyJoint(x, v);

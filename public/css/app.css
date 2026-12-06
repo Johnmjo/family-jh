@@ -287,4 +287,7 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; }
 .btn.ghost { background: none; border-color: transparent; }
 .fb-need { display: flex; align-items: center; gap: 8px; width: 100%; margin: 6px 0 2px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--amber-line); background: var(--amber-bg); color: var(--amber); font-weight: 700; font-size: 14px; text-align: left; }
 .fb-need span { flex: 1; }
+.fb-done { display: flex; align-items: center; gap: 8px; width: 100%; margin: 6px 0 2px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 13px; text-align: left; }
+.fb-done span { flex: 1; } .fb-done span b { color: var(--text, inherit); }
+.fb-done .edit { color: var(--amber); font-size: 13px; padding: 4px 10px; border: 1px solid var(--amber-line); border-radius: 999px; }
 .fb-need b { background: var(--grad); color: var(--on-grad); padding: 6px 12px; border-radius: 999px; font-size: 13px; }
