@@ -22,7 +22,7 @@ function defaultSettings(units = 'lb') {
   return {
     ...E.DEFAULT_SETTINGS[units], theme: 'dark', autoMatch: true, preferredEquipment: EQUIPMENT.slice(), filterPreferred: true,
     restCompound: 180, restIsolation: 120, chime: true, ramp: E.DEFAULT_RAMP.map((r) => ({ ...r })), suggestions: true, roughGuesses: true,
-    setCap: 8, startSets: 2, progression: 'classic',
+    setCap: 8, startSets: 2, progression: 'feedback',
   };
 }
 function settingsOf(user) { const s = J(user.settings, {}); return { ...defaultSettings(s.units === 'kg' ? 'kg' : 'lb'), ...s }; }
@@ -35,7 +35,7 @@ function updateSettings(user, body) {
   for (const k of nums) if (b[k] !== undefined) { const v = num(b[k]); if (v == null || v < 0 || v > 2000) throw new Bad(`Check ${k}`); next[k] = v; }
   for (const k of ['autoMatch', 'chime', 'suggestions', 'roughGuesses', 'filterPreferred']) if (b[k] !== undefined) next[k] = !!b[k];
   if (b.theme) next.theme = b.theme === 'light' ? 'light' : 'dark';
-  if (b.progression !== undefined) next.progression = b.progression === 'feedback' ? 'feedback' : 'classic';
+  if (b.progression !== undefined) next.progression = b.progression === 'classic' ? 'classic' : 'feedback';
   if (Array.isArray(b.plates)) {
     const p = b.plates.map(num).filter((x) => x > 0 && x <= 100);
     if (!p.length) throw new Bad('Add at least one plate size');

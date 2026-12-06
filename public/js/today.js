@@ -187,7 +187,7 @@ function exCard(x, isOpen, idx) {
       <button class="cell ${s.reps == null && !s.done ? 'target' : ''} ${isCur ? 'cur' : ''}" data-edit="${s.id}" data-field="r">${rTxt}${tr}</button>
       <div class="last">${esc(last)}</div>${logBtn}<button class="dots" data-smenu="${s.id}" aria-label="Set menu">${icon('more', 16)}</button></div>`;
     // feedback rules: a weight you picked instead of the plan shows what its rep target matches
-    if (s.adjusted && !s.done && !s.skipped && x.rep_range && ctx.settings.progression === 'feedback') {
+    if (s.adjusted && !s.done && !s.skipped && x.rep_range && ctx.settings.progression !== 'classic') {
       const plan = { weight: s.target_weight, reps: s.plan_reps }; const rr = x.rep_range; const nn = s.target_reps;
       let t = `${nn} reps at ${fmtW(s.weight)}: same effort as ${fmtW(plan.weight)} × ${plan.reps}`;
       if (nn < rr[0] || nn > rr[1]) {
@@ -464,7 +464,7 @@ function editSet(id, field = null) {
   // Until you set reps yourself, the rep target follows the weight so the effort stays at this week's RIR
   let repsTouched = !!(s.done || s.reps != null);
   const plan = isWork && s.target_weight != null && (s.plan_reps ?? s.target_reps) ? { weight: s.target_weight, reps: s.plan_reps ?? s.target_reps } : null;
-  const fbRules = ctx.settings.progression === 'feedback';
+  const fbRules = ctx.settings.progression !== 'classic';
   const followed = () => (repsTouched || !plan || w == null ? null
     : E.effortReps(plan, w, W.rir, x.model, x.bodyweight, { last: fbRules && !W.isDeload ? s.last : null, feedback: fbRules }));
   const repsNote = () => {

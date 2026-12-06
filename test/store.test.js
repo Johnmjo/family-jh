@@ -11,6 +11,9 @@ const john = ensureMember('john@example.com');
 const kacey = ensureMember('kacey@example.com');
 const ex = (name) => db.prepare('SELECT * FROM exercises WHERE name=? AND owner_id IS NULL').get(name);
 const U = () => db.prepare('SELECT * FROM users WHERE id=?').get(john.id);
+// the older tests below check the classic (RP) rules; feedback is the default since 12/6
+S.updateSettings(U(), { progression: 'classic' });
+test('feedback rules are the default', () => { assert.equal(S.settingsOf(kacey).progression, 'feedback'); });
 
 function logAll(w, fn) {
   for (const x of w.exercises) for (const s of x.sets) {

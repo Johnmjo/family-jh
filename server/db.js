@@ -171,6 +171,10 @@ function rebuildStale(userId = null) {
 if (db.pragma('user_version', { simple: true }) < 1) {
   db.transaction(() => { rebuildStale(); db.pragma('user_version = 1'); })();
 }
+// v2 (12/6): feedback progression became the default for everyone; rebuild untouched upcoming workouts with it
+if (db.pragma('user_version', { simple: true }) < 2) {
+  db.transaction(() => { rebuildStale(); db.pragma('user_version = 2'); })();
+}
 
 // ---------- built-in exercise library (from data/exercises.csv) ----------
 function parseCsvLine(l) {
