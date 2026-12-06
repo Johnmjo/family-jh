@@ -454,8 +454,20 @@ function editSet(id, field = null) {
   // Until you set reps yourself, the rep target follows the weight so the effort stays at this week's RIR
   let repsTouched = !!(s.done || s.reps != null);
   const plan = isWork && s.target_weight != null && (s.plan_reps ?? s.target_reps) ? { weight: s.target_weight, reps: s.plan_reps ?? s.target_reps } : null;
-  const followed = () => (repsTouched || !plan || w == null ? null : E.repsAt(plan, w, W.rir, x.model, x.bodyweight));
-  const repsNote = () => { const n = followed(); return n != null && n !== plan.reps ? `Rep target at ${fmtW(w)} ${units}: ${n} reps (same effort, ${rirText(W.rir)})` : ''; };
+  const fbRules = ctx.settings.progression === 'feedback';
+  const followed = () => (repsTouched || !plan || w == null ? null
+    : E.effortReps(plan, w, W.rir, x.model, x.bodyweight, { last: fbRules && !W.isDeload ? s.last : null, feedback: fbRules }));
+  const repsNote = () => {
+    const n = followed(); if (n == null || n === plan.reps) return '';
+    if (!fbRules) return `Rep target at ${fmtW(w)} ${units}: ${n} reps (same effort, ${rirText(W.rir)})`;
+    let t = `Rep target at ${fmtW(w)} ${units}: ${n} reps, same effort as ${fmtW(plan.weight)} × ${plan.reps}`;
+    const rr = x.rep_range;
+    if (rr && (n < rr[0] || n > rr[1])) {
+      const fit = E.weightForReps(plan, n < rr[0] ? rr[0] : rr[1], W.rir, x.model, x.bodyweight);
+      t += `. That's outside your ${rr[0]}–${rr[1]} rep range${fit != null ? `; try about ${fmtW(fit)} ${units}` : ''}`;
+    }
+    return t;
+  };
   const one = field !== null;
   sheet(`<div class="eyebrow">${s.kind === 'warmup' ? `Warm-up · ${s.pct}%` : s.kind === 'attempt' ? '1RM attempt' : `Set ${x.sets.filter((q) => q.kind !== 'warmup' && q.kind !== 'attempt').indexOf(s) + 1}`}</div>
     <div class="h2 ell">${esc(x.exercise.name)}</div>

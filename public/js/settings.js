@@ -40,6 +40,13 @@ export async function settings() {
       <div id="ramp">${s.ramp.map((r, i) => `<div class="row" style="padding:4px 0"><input class="input" data-rp="${i}" value="${r.pct}" inputmode="numeric" style="width:70px;text-align:center"><span class="sub">% ×</span><input class="input" data-rr="${i}" value="${r.reps}" inputmode="numeric" style="width:60px;text-align:center"><span class="sub">rest</span><input class="input" data-rs="${i}" value="${r.rest}" inputmode="numeric" style="width:70px;text-align:center">${r.optional ? '<span class="pill gray">optional</span>' : ''}</div>`).join('')}</div>
       <button class="btn small primary" id="saveramp" style="margin-top:6px">Save ramp</button></div>
 
+    <div class="section">Progression rules</div>
+    <div class="card"><div class="seg" id="progression"><button data-v="classic" class="${s.progression !== 'feedback' ? 'on' : ''}">Classic (RP)</button><button data-v="feedback" class="${s.progression === 'feedback' ? 'on' : ''}">Feedback (new)</button></div>
+      <p class="sub">${s.progression === 'feedback'
+    ? 'Feedback: each exercise picks its move from your answers (more weight, fewer reps, +1 rep, an added set, holding for moderate joint pain, backing off for a lot). Every hard week beats last week, focused muscles move faster, and each exercise has a rep range.'
+    : 'Classic: the RP rules learned from your history. About 2.5% more weight, or +1 rep when the step is too big; sets from pump and workload.'}
+      Switching rebuilds upcoming workouts you haven't started. Logged sets never change, and you can switch back any time.</p></div>
+
     <div class="section">Training</div>
     <div class="card">${tog('suggestions', 'Suggest starting weights from my history')}${tog('roughGuesses', 'Also show rough guesses from similar exercises')}
       ${tog('autoMatch', 'Auto-match weight changes', 'Change one set and the later sets at the same weight follow')}
@@ -59,6 +66,7 @@ export async function settings() {
   const put = async (body, msg = 'Saved') => { try { const r = await api.put('settings', body); ctx.settings = r.settings; document.documentElement.dataset.theme = r.settings.theme; toast(msg); return r.settings; } catch (e) { toast(e.message); return null; } };
   $('#name').onchange = (e) => put({ name: e.target.value });
   $('#theme').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b) { await put({ theme: b.dataset.v }); settings(); } };
+  $('#progression').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== (s.progression || 'classic')) { await put({ progression: b.dataset.v }, b.dataset.v === 'feedback' ? 'Feedback rules on' : 'Classic rules on'); settings(); } };
   $('#units').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== u) { await put({ units: b.dataset.v }, `Switched to ${b.dataset.v}`); settings(); } };
   $$('[data-n]').forEach((i) => i.onchange = () => put({ [i.dataset.n]: Number(i.value) }));
   $$('[data-t]').forEach((i) => i.onchange = () => put({ [i.dataset.t]: i.checked }));

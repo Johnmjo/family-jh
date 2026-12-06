@@ -156,10 +156,12 @@ if (!hasCol('wex', 'joint_answer')) db.exec('ALTER TABLE wex ADD COLUMN joint_an
 // ---------- one-time rebuilds after rule changes (PRAGMA user_version) ----------
 // v1 (11/29): progression rules learned from RP history. Upcoming workouts already built with the old
 // rules (week 2 on; week 1 is never rebuilt), and not started or logged yet, are cleared so they are rebuilt with the new rules on open.
-function rebuildStale() {
-  const stale = db.prepare(`SELECT w.id FROM workouts w WHERE w.week > 1 AND w.generated=1 AND w.status='pending' AND w.started_at IS NULL
+// With a user id, only that person's workouts (used when they switch progression rules).
+function rebuildStale(userId = null) {
+  const stale = db.prepare(`SELECT w.id FROM workouts w JOIN mesos m ON m.id=w.meso_id WHERE w.week > 1 AND w.generated=1 AND w.status='pending' AND w.started_at IS NULL
+    AND (? IS NULL OR m.user_id=?)
     AND NOT EXISTS (SELECT 1 FROM sets s JOIN wex x ON x.id=s.wex_id WHERE x.workout_id=w.id AND (s.done=1 OR s.skipped=1))
-    AND NOT EXISTS (SELECT 1 FROM checkins c WHERE c.workout_id=w.id)`).all();
+    AND NOT EXISTS (SELECT 1 FROM checkins c WHERE c.workout_id=w.id)`).all(userId, userId);
   for (const { id } of stale) {
     db.prepare('DELETE FROM wex WHERE workout_id=?').run(id);
     db.prepare('UPDATE workouts SET generated=0 WHERE id=?').run(id);
