@@ -295,3 +295,56 @@ test('feedback: back off is about 10%, to the nearest loadable weight below', ()
   const ez = E.applyMove('F', [{ weight: 60, reps: 10 }], bar)[0];
   assert.equal(ez.weight, 55);
 });
+
+// ---------- form and range of motion (12/9) ----------
+test('form: sloppy sets count one rep fewer, short or sloppy reps count as 0 RIR', () => {
+  assert.equal(E.creditedReps(8, 'sloppy'), 7);
+  assert.equal(E.creditedReps(1, 'sloppy'), 1);
+  assert.equal(E.creditedReps(8, 'some'), 8);
+  assert.equal(E.creditedReps(8, null), 8);
+  assert.equal(E.formRir(2, 'clean'), 2); assert.equal(E.formRir(2, 'some'), 0); assert.equal(E.formRir(2, 'sloppy'), 0); assert.equal(E.formRir(2, null), 2);
+});
+test('form: arrows count sloppy reps one fewer and break ties by form', () => {
+  const bar = E.loadModel('Barbell');
+  // John's example: 185 x 8 sloppy last meso, 185 x 8 clean now = up (sloppy side counts as 7)
+  assert.equal(E.trend({ weight: 185, reps: 8, form: 'sloppy' }, { weight: 185, reps: 8, form: 'clean' }, bar), 'up');
+  // some short reps last time: numbers tie, form breaks it
+  assert.equal(E.trend({ weight: 185, reps: 8, form: 'some' }, { weight: 185, reps: 8, form: 'clean' }, bar), 'up');
+  assert.equal(E.trend({ weight: 185, reps: 8, form: 'clean' }, { weight: 185, reps: 8, form: 'some' }, bar), 'down');
+  // no answer on one side (old or imported history): no tie-break
+  assert.equal(E.trend({ weight: 185, reps: 8 }, { weight: 185, reps: 8, form: 'clean' }, bar), 'flat');
+  assert.equal(E.trend({ weight: 185, reps: 8, form: 'clean' }, { weight: 185, reps: 8, form: 'clean' }, bar), 'flat');
+  // bigger changes still decide on their own: 2 more reps but sloppier is still up
+  assert.equal(E.trend({ weight: 185, reps: 6, form: 'clean' }, { weight: 185, reps: 8, form: 'some' }, bar), 'up');
+  const t = E.exerciseTrend([[{ weight: 185, reps: 8, form: 'some' }, { weight: 185, reps: 8, form: 'clean' }]], bar);
+  assert.equal(t.dir, 'up'); assert.equal(t.form, true);
+  const t2 = E.exerciseTrend([[{ weight: 185, reps: 6, form: 'some' }, { weight: 185, reps: 8, form: 'clean' }]], bar);
+  assert.equal(t2.dir, 'up'); assert.equal(t2.form, false);
+});
+test('form: feedback moves (clean unchanged, some = +1 rep, sloppy = clean-up week, twice = back off)', () => {
+  const base = { priority: 'emphasize', pump: 'good', workload: 'right' };
+  assert.equal(E.feedbackMove({ ...base, form: 'clean' }).load, E.feedbackMove(base).load);
+  const some = E.feedbackMove({ ...base, beat: 3, form: 'some' });
+  assert.equal(some.load, 'C'); assert.ok(some.noAdd);
+  assert.equal(E.feedbackMove({ ...base, missed: 2, form: 'some' }).load, 'E', 'a smaller move stays');
+  const sl = E.feedbackMove({ ...base, form: 'sloppy' });
+  assert.equal(sl.load, 'repeat'); assert.ok(sl.noAdd); assert.match(sl.why, /Clean-up week/);
+  const back = E.feedbackMove({ ...base, form: 'sloppy', formPrev: 'sloppy' });
+  assert.equal(back.load, 'back'); assert.ok(back.formSwap); assert.ok(!back.swap, 'not a joint flag');
+  // joint pain still wins
+  assert.equal(E.feedbackMove({ ...base, joint: 'severe', form: 'sloppy' }).load, 'F');
+  assert.equal(E.feedbackMove({ ...base, joint: 'moderate', form: 'some' }).load, 'hold');
+  const bar = E.loadModel('Barbell'); const db = E.loadModel('Dumbbell');
+  assert.deepEqual(E.applyMove('repeat', [{ weight: 185, reps: 8 }, null], bar), [{ weight: 185, reps: 8, move: 'repeat' }, null]);
+  assert.deepEqual(E.applyMove('C', [{ weight: 185, reps: 8 }], bar), [{ weight: 185, reps: 9, move: 'C' }]);
+  assert.deepEqual(E.applyMove('back', [{ weight: 185, reps: 8 }], bar), [{ weight: 180, reps: 8, move: 'back' }]);
+  assert.deepEqual(E.applyMove('back', [{ weight: 50, reps: 10 }], db), [{ weight: 45, reps: 10, move: 'back' }]);
+  assert.deepEqual(E.applyMove('back', [{ weight: null, reps: 10 }], E.loadModel('Bodyweight only')), [{ weight: null, reps: 9, move: 'back' }]);
+});
+test('form: history estimates count sloppy reps one fewer at 0 RIR', () => {
+  const m = E.loadModel('Machine');
+  const clean = E.historyMax([{ date: 1, sets: [{ weight: 100, reps: 10, rir: 2, form: 'clean' }] }], m).e1rm;
+  const sloppy = E.historyMax([{ date: 1, sets: [{ weight: 100, reps: 10, rir: 2, form: 'sloppy' }] }], m).e1rm;
+  assert.ok(Math.abs(clean - E.e1rm(100, 12)) < 1e-9);
+  assert.ok(Math.abs(sloppy - E.e1rm(100, 9)) < 1e-9);
+});

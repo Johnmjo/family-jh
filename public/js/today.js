@@ -134,6 +134,10 @@ function exTrend(x) {
   const t = x.trend; if (!t || !t.dir) return '';
   const pct = t.pct > 0 ? `+${t.pct}%` : t.pct < 0 ? `−${-t.pct}%` : '0%';
   const what = { up: 'Stronger', flat: 'About the same', down: 'Weaker' }[t.dir];
+  if (t.form) { // the numbers tied and form decided it
+    const lbl = t.dir === 'up' ? 'cleaner form' : 'form slipped';
+    return `<span class="ex-trend ${t.dir}" title="Same strength as the same week of your previous meso, ${t.dir === 'up' ? 'with cleaner form' : 'but form slipped'}">${icon(t.dir === 'up' ? 'tUp' : 'tDown', 13, 3)}${lbl}</span>`;
+  }
   return `<span class="ex-trend ${t.dir}" title="${what} than the same week of your previous meso (${t.sets} set${t.sets === 1 ? '' : 's'} so far)">${icon(t.dir === 'up' ? 'tUp' : t.dir === 'down' ? 'tDown' : 'tFlat', 13, 3)}${pct}</span>`;
 }
 function exCard(x, isOpen, idx) {
@@ -218,11 +222,15 @@ function exCard(x, isOpen, idx) {
 // One full sheet, laid out like the RP app: joint pain per exercise, then the muscle's pump and volume
 // (plus soreness first when it's also the muscle's first set). Save unlocks once everything is answered.
 const JOINT_OPTS = [['none', 'None'], ['low', 'Low pain'], ['moderate', 'Moderate pain'], ['severe', 'A lot of pain']];
+// form and range of motion (12/9): starts on clean, so a normal exercise costs no extra tap
+const FORM_OPTS = [['clean', 'Full range, clean'], ['some', 'Some reps short or slipping'], ['sloppy', 'Many reps short or sloppy']];
+const FORM_SHORT = { some: 'some reps short', sloppy: 'many reps short or sloppy' };
 const PUMP_OPTS = [['low', 'Low pump'], ['good', 'Moderate pump'], ['great', 'Amazing pump']];
 const VOL_OPTS = [['easy', 'Not enough'], ['right', 'Just right'], ['pushed', 'Pushed my limits'], ['too_much', 'Too much']];
 const SORE_OPTS = [['never', 'Never got sore'], ['early', 'Healed a while ago'], ['on_time', 'Healed just in time'], ['sore', 'Still sore']];
 const FB_HELP = {
   joint: ['Joint pain', '<p>Any pain in the joints (not the muscle burn) while doing this exercise.</p><p><b>Low pain</b> is noted on the exercise. <b>Moderate</b> or <b>a lot of pain</b> flags it next week with a suggestion to swap it for something that feels better.</p>'],
+  form: ['Form and range of motion', '<p>How your reps looked, judged honestly. Easier to call than reps in reserve, and it tells the app the same thing: short or sloppy reps mean you were at failure.</p><p><b>Short</b> means a rep stopped before full range: bench not touching your chest, squat above depth, a pulldown without a full stretch, a curl without lockout. <b>Sloppy</b> means swinging, bouncing or cheating the weight up. Every rep a few inches short counts as <b>many reps short</b>.</p><p><b>Full range, clean</b>: next week progresses as usual. <b>Some reps short or slipping</b>: same weight, +1 rep, no added set. <b>Many reps short or sloppy</b>: same weight and reps to clean them up, and those sets count one rep fewer on your progress arrows. Two sloppy weeks in a row drop the weight a step.</p>'],
   pump: ['Pump', '<p>How full and tight the muscle felt during and right after its sets today.</p><p>A low pump with easy work is a sign the muscle can take another set next week.</p>'],
   volume: ['Volume', '<p>How the number of hard sets for this muscle felt today.</p><p><b>Not enough</b> or <b>just right</b> with a low pump adds a set next week. <b>Pushed my limits</b> holds steady (or trims a set without a great pump). <b>Too much</b> takes a set away.</p>'],
   sore: ['Soreness', '<p>How the muscle recovered since you last trained it.</p><p><b>Still sore</b> means it needs more recovery, so sets won\'t be added next week.</p>'],
@@ -240,7 +248,8 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
     const html = `<div class="fb">
       <div class="fb-top"><div class="h1">Feedback</div><button type="button" class="fb-x" data-fbx aria-label="Close">${icon('x', 26, 2.2)}</button></div>
       ${withSoreness ? sec(`${esc(muscle)} soreness`, 'sore', `How did your ${m} recover since your last ${m} session?`, tiles('sore', SORE_OPTS, curSore)) : ''}
-      ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS, x.joint_answer))).join('')}
+      ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS, x.joint_answer))
+        + sec('Form and range of motion', 'form', `How were your reps on ${esc(x.exercise.name)}?`, tiles(`f${x.id}`, FORM_OPTS, x.form_answer || 'clean').replace('class="fb-tiles c3"', 'class="fb-tiles c3 fb-form"'))).join('')}
       ${jointOnly ? '' : sec(`${esc(muscle)} pump`, 'pump', `How much of a pump did you get today in your ${m}?`, tiles('pump', PUMP_OPTS, prev.pump))}
       ${jointOnly ? '' : sec(`${esc(muscle)} volume`, 'volume', `How was the volume of work (number of hard sets) for your ${m}?`, tiles('workload', VOL_OPTS, prev.workload))}
       <div class="fb-foot"><button type="button" class="btn ghost" data-fbcancel>Cancel</button><button type="button" class="btn primary" data-fbsave disabled>${withSoreness ? 'Log set and save' : 'Save'}</button></div></div>`;
@@ -260,7 +269,8 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
           if (b.dataset.fbsave !== undefined) {
             if (!keys.every((k) => val(k))) return;
             const r = { soreness: withSoreness ? val('sore') : undefined, pump: val('pump'), workload: val('workload'),
-              exJoints: Object.fromEntries(exercises.map((x) => [x.id, val(`j${x.id}`)])) };
+              exJoints: Object.fromEntries(exercises.map((x) => [x.id, val(`j${x.id}`)])),
+              exForm: Object.fromEntries(exercises.map((x) => [x.id, val(`f${x.id}`) || 'clean'])) };
             (async () => {
               if (onSave && !(await saveInSheet(el, b, () => onSave(r)))) return; // failed: stays open with your answers
               done = true; close(); resolve(r);
@@ -272,7 +282,7 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
     });
   });
 }
-const checkinBody = (muscle, r) => ({ muscle, pump: r.pump, workload: r.workload, exJoints: r.exJoints });
+const checkinBody = (muscle, r) => ({ muscle, pump: r.pump, workload: r.workload, exJoints: r.exJoints, exForm: r.exForm });
 // Joint pain is asked as each exercise's sets are all done (in the order you finish them). The exercise
 // that finishes the muscle gets one sheet with its joint pain plus the muscle's pump and volume.
 // Closing a sheet leaves a "needed" button, and no other set logs until it's answered.
@@ -281,7 +291,7 @@ const muscleFinished = (muscle) => { const all = W.exercises.filter((e) => e.mus
 // Resolves { soreness, pump, workload, exJoints } or null if closed.
 const askBoth = (x, sore) => feedbackSheet(x.muscle, jointQs(x.muscle, x), { withSoreness: true, onSave: async (r) => {
   await api.queued('POST', `checkins/${sore.checkinId}/soreness`, { value: r.soreness }); W.soreness[x.muscle].answer = r.soreness;
-  await api.queued('POST', `workouts/${W.id}/checkin`, checkinBody(x.muscle, r)); W.checkins.push({ muscle: x.muscle, pump: r.pump, workload: r.workload, local: true }); keepJoints(r.exJoints);
+  await api.queued('POST', `workouts/${W.id}/checkin`, checkinBody(x.muscle, r)); W.checkins.push({ muscle: x.muscle, pump: r.pump, workload: r.workload, local: true }); keepJoints(r.exJoints, r.exForm);
   return true;
 } });
 // keep a sheet open while its answer saves: the light runs on the tapped button and nothing in it can be
@@ -302,7 +312,8 @@ function fbSummary(muscle) {
   const joints = W.exercises.filter((e) => e.muscle === muscle && e.joint_answer)
     .map((e) => (e.joint_answer === 'none' ? null : `${e.exercise.name}: ${lab(JOINT_OPTS, e.joint_answer).toLowerCase()}`)).filter(Boolean);
   const answered = W.exercises.some((e) => e.muscle === muscle && e.joint_answer);
-  const bits = [lab(PUMP_OPTS, c.pump), lab(VOL_OPTS, c.workload), joints.length ? joints.join(', ') : answered ? 'no joint pain' : ''].filter(Boolean);
+  const forms = W.exercises.filter((e) => e.muscle === muscle && FORM_SHORT[e.form_answer]).map((e) => `${e.exercise.name}: ${FORM_SHORT[e.form_answer]}`);
+  const bits = [lab(PUMP_OPTS, c.pump), lab(VOL_OPTS, c.workload), joints.length ? joints.join(', ') : answered ? 'no joint pain' : '', ...forms].filter(Boolean);
   return `<button class="fb-done" data-fbedit="${esc(muscle)}">${icon('check', 15, 2.6)} <span><b>${esc(muscle)} feedback:</b> ${esc(bits.join(' · '))}</span><b class="edit">Edit</b></button>`;
 }
 // when an exercise's sets were all done: its latest logged set
@@ -337,7 +348,7 @@ async function openFeedback(muscle, { edit = false } = {}) {
   const qs = edit ? W.exercises.filter((e) => e.muscle === muscle && e.sets.some((q) => q.done)) : jointQs(muscle);
   const r = await feedbackSheet(muscle, qs, { onSave: async (a) => {
     const res = await api.queued('POST', `workouts/${W.id}/checkin`, checkinBody(muscle, a));
-    if (res && res.queued) { W.checkins = W.checkins.filter((c) => c.muscle !== muscle); W.checkins.push({ muscle, pump: a.pump, workload: a.workload, local: true }); keepJoints(a.exJoints); draw(); return true; }
+    if (res && res.queued) { W.checkins = W.checkins.filter((c) => c.muscle !== muscle); W.checkins.push({ muscle, pump: a.pump, workload: a.workload, local: true }); keepJoints(a.exJoints, a.exForm); draw(); return true; }
     toast('Feedback saved'); window.__jhKeepScroll = true; await reload(); return true;
   } });
   if (!r) { draw(); return false; }
@@ -345,15 +356,18 @@ async function openFeedback(muscle, { edit = false } = {}) {
 }
 async function openJoint(x) {
   const r = await feedbackSheet(x.muscle, [x], { jointOnly: true, onSave: async (a) => {
-    const res = await api.queued('POST', `wex/${x.id}/action`, { action: 'jointAnswer', value: a.exJoints[x.id] });
-    if (res && res.queued) { keepJoints(a.exJoints); draw(); return true; }
+    const res = await api.queued('POST', `wex/${x.id}/action`, { action: 'jointAnswer', value: a.exJoints[x.id], form: a.exForm[x.id] });
+    if (res && res.queued) { keepJoints(a.exJoints, a.exForm); draw(); return true; }
     window.__jhKeepScroll = true; await reload(); return true;
   } });
   if (!r) { draw(); return false; }
   return true;
 }
 // offline: remember the answers here until the phone syncs
-function keepJoints(exJoints) { for (const [id, v] of Object.entries(exJoints || {})) { const e = W.exercises.find((q) => q.id === Number(id)); if (e) { e.joint_answer = v; e.joint_stale = 0; } } }
+function keepJoints(exJoints, exForm) {
+  for (const [id, v] of Object.entries(exJoints || {})) { const e = W.exercises.find((q) => q.id === Number(id)); if (e) { e.joint_answer = v; e.joint_stale = 0; } }
+  for (const [id, v] of Object.entries(exForm || {})) { const e = W.exercises.find((q) => q.id === Number(id)); if (e) e.form_answer = v; }
+}
 
 // Asked as a pop-up when you log the first set for a muscle in this workout. Tapping away logs that
 // set, then a red "feedback is required" badge blocks the muscle's other sets until you answer.
@@ -674,6 +688,18 @@ function recap(h) {
   const xt = { up: 0, flat: 0, down: 0 };
   for (const x of W.exercises) if (x.trend && x.trend.dir) xt[x.trend.dir]++;
   const anyXt = xt.up + xt.flat + xt.down > 0;
+  // form (12/9): answers today, and the exercises where form alone moved the arrow
+  const fm = { clean: 0, some: 0, sloppy: 0 };
+  for (const x of W.exercises) if (x.form_answer && fm[x.form_answer] != null && work(x).some((q) => q.done)) fm[x.form_answer]++;
+  const anyForm = fm.clean + fm.some + fm.sloppy > 0;
+  const formLines = [];
+  for (const x of W.exercises) {
+    if (x.trend && x.trend.form && x.trend.dir === 'up') formLines.push(`<li class="t-up">${esc(x.exercise.name)}: same load, cleaner form</li>`);
+    else if (x.form_answer === 'sloppy' || x.form_answer === 'some') {
+      const next = ctx.settings.progression === 'classic' ? '' : ', weight won\'t go up next week';
+      formLines.push(`<li class="t-down">${esc(x.exercise.name)}: ${FORM_SHORT[x.form_answer]}${next}</li>`);
+    }
+  }
   let tgtN = 0; let tgtHit = 0;
   for (const x of W.exercises) for (const q of x.sets) if (q.on_target != null) { tgtN++; if (q.on_target) tgtHit++; }
   const stat = (n, l) => `<div class="recap-stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
@@ -690,7 +716,9 @@ function recap(h) {
         ${stat(anyTrend ? `<span class="t-up">${tr.up}↑</span> <span class="t-flat">${tr.flat}→</span> <span class="t-down">${tr.down}↓</span>` : '—', 'sets vs same week, last meso')}
         ${stat(tgtN ? `${tgtHit}<small> of ${tgtN}</small>` : '—', 'sets on target')}
         ${stat(anyXt ? `<span class="t-up">${xt.up}↑</span> <span class="t-flat">${xt.flat}→</span> <span class="t-down">${xt.down}↓</span>` : '—', 'exercises vs same week, last meso')}
+        ${anyForm ? stat(`<span class="t-up">${fm.clean}</span> <small>clean</small> · ${fm.some} <small>short</small> · <span class="t-down">${fm.sloppy}</span> <small>sloppy</small>`, 'form') : ''}
       </div>
+      ${formLines.length ? `<ul class="recap-form">${formLines.join('')}</ul>` : ''}
       <button class="btn primary block" style="margin-top:16px" data-recapnext>${nextLabel}</button>
       <button class="btn block" style="margin-top:8px" data-recapstay>Stay on this workout</button></div>`, {
     onMount: (el, close) => {

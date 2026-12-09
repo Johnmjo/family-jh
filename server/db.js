@@ -154,6 +154,8 @@ const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().s
 if (!hasCol('wex', 'joint_answer')) db.exec('ALTER TABLE wex ADD COLUMN joint_answer TEXT');
 // 12/6: undoing a set re-asks that exercise's joint pain and the muscle's feedback (answers kept to prefill)
 if (!hasCol('wex', 'joint_stale')) db.exec('ALTER TABLE wex ADD COLUMN joint_stale INTEGER NOT NULL DEFAULT 0');
+// 12/9: form and range of motion per exercise (clean | some | sloppy), asked with joint pain
+if (!hasCol('wex', 'form_answer')) db.exec('ALTER TABLE wex ADD COLUMN form_answer TEXT');
 if (!hasCol('checkins', 'stale')) db.exec('ALTER TABLE checkins ADD COLUMN stale INTEGER NOT NULL DEFAULT 0');
 
 // ---------- one-time rebuilds after rule changes (PRAGMA user_version) ----------
