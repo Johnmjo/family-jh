@@ -116,7 +116,7 @@ function draw() {
       const finished = all.every(exDone) && all.some((e) => e.sets.some((s) => s.done));
       const has = hasCheckin(x.muscle);
       if (finished && !has) parts.push(`<button class="fb-need" data-fbneed="${esc(x.muscle)}">${icon('note', 16)} <span>Feedback needed for ${esc(x.muscle.toLowerCase())}</span><b>Answer</b></button>`);
-      else if (has) parts.push(fbSummary(x.muscle));
+      else if (has && all.some((e) => isOpen(e))) parts.push(fbSummary(x.muscle)); // only while one of its exercises is expanded
     }
   });
   const allDone = W.exercises.length && W.exercises.every(exDone);
