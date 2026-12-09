@@ -348,3 +348,7 @@ test('form: history estimates count sloppy reps one fewer at 0 RIR', () => {
   assert.ok(Math.abs(clean - E.e1rm(100, 12)) < 1e-9);
   assert.ok(Math.abs(sloppy - E.e1rm(100, 9)) < 1e-9);
 });
+test('form: sloppy keeps a set cut for too much work', () => {
+  assert.equal(E.feedbackMove({ priority: 'grow', pump: 'good', workload: 'right', missed: 2, form: 'sloppy' }).sets, -1);
+  assert.equal(E.feedbackMove({ priority: 'grow', pump: 'low', workload: 'right', form: 'sloppy' }).sets, 0);
+});

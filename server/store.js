@@ -492,7 +492,9 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const reason = mv.why.includes(': ') ? mv.why.slice(mv.why.indexOf(': ') + 2) : '';
       const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
       const noAddWhy = noAdd === 'form' ? 'Same sets: no added set while form slipped' : 'Same sets: no added set while joints hurt';
-      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : noAdd ? noAddWhy : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
+      // the muscle's added set may have gone to (and been trimmed from) another exercise: don't claim it here
+      const setWhy = noAdd ? noAddWhy : mv.noAdd && d.delta > 0 && p.count <= p.count0 ? 'Same sets: no added set while form slipped' : d.why;
+      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : setWhy}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
 }

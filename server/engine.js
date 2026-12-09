@@ -424,8 +424,10 @@
     const sore = (j) => j === 'moderate' || j === 'severe';
     if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter' };
     if (joint === 'moderate') return { load: 'hold', sets: 0, swap: sore(jointPrev), why: `Holding steady: moderate joint pain${sore(jointPrev) ? ' two weeks running, consider a swap' : ''}` };
-    if (form === 'sloppy' && formPrev === 'sloppy') return { load: 'back', sets: 0, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
-    if (form === 'sloppy') return { load: 'repeat', sets: 0, noAdd: true, why: 'Clean-up week: many reps short or sloppy, same weight and reps, aim for all clean' };
+    // a set cut for too much work still happens
+    const cut = form === 'sloppy' ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
+    if (form === 'sloppy' && formPrev === 'sloppy') return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
+    if (form === 'sloppy') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: many reps short or sloppy, same weight and reps, aim for all clean' };
     if (form === 'some') {
       const base = feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat });
       if (base.load === 'E') return { ...base, noAdd: true, why: `${base.why}, some reps short or slipping` };
