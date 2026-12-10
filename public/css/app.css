@@ -291,3 +291,9 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; }
 .fb-done span { flex: 1; } .fb-done span b { color: var(--text, inherit); }
 .fb-done .edit { color: var(--amber); font-size: 13px; padding: 4px 10px; border: 1px solid var(--amber-line); border-radius: 999px; }
 .fb-need b { background: var(--grad); color: var(--on-grad); padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+
+/* form and range of motion (12/9) */
+.fb-tiles.fb-form { grid-template-columns: repeat(3, 1fr); }
+.recap-form { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.recap-form li { background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 13.5px; font-weight: 700; }
+.recap-form li.t-up { color: #4ade80; } .recap-form li.t-down { color: #fbbf24; }

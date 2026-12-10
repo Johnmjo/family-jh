@@ -144,6 +144,21 @@
     if (n <= 1) return Number(weight);
     return Number(weight) * (1 + Math.min(n, 30) / 30);
   }
+  // ---------- form and range of motion (12/9) ----------
+  // Asked per exercise next to joint pain: clean | some (some reps short or slipping) | sloppy (many
+  // reps short or sloppy). Clean reps mean the week's RIR guess holds; short or sloppy reps mean you
+  // were at failure, so they count as 0 RIR, and sloppy sets count one rep fewer (half reps aren't
+  // full-strength reps). No answer (old or imported history) counts as clean.
+  const FORM_ANSWERS = ['clean', 'some', 'sloppy'];
+  const FORM_RANK = { clean: 0, some: 1, sloppy: 2 };
+  const formRank = (f) => (Object.hasOwn(FORM_RANK, f || '') ? FORM_RANK[f] : null);
+  function creditedReps(reps, form) {
+    const r = Number(reps);
+    if (!(r > 0)) return r;
+    return form === 'sloppy' ? Math.max(1, r - 1) : r;
+  }
+  const formRir = (rir, form) => (form === 'some' || form === 'sloppy' ? 0 : rir);
+
   // The heaviest weight for a number of reps at a given RIR, from an estimated max.
   function weightFor(max, reps, rir = 0) {
     const n = Number(reps) + Number(rir || 0);
@@ -401,11 +416,23 @@
   }
   // Which move an exercise gets next week. joint/jointPrev: none|low|moderate|severe for this
   // exercise last week and the week before. missed/beat: reps short of / over target (worst / best set).
-  function feedbackMove({ priority, pump, workload, joint, jointPrev, missed = 0, beat = 0 } = {}) {
+  // form/formPrev: clean|some|sloppy for this exercise last week and the week before (12/9). Joint pain
+  // still wins; then sloppy form repeats the work to clean it up (two weeks running backs off a step),
+  // and some short reps cap the move at +1 rep, same weight. Neither takes an added set.
+  function feedbackMove({ priority, pump, workload, joint, jointPrev, missed = 0, beat = 0, form = null, formPrev = null } = {}) {
     const focused = priority === 'emphasize' || priority === 'focus';
     const sore = (j) => j === 'moderate' || j === 'severe';
     if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter' };
     if (joint === 'moderate') return { load: 'hold', sets: 0, swap: sore(jointPrev), why: `Holding steady: moderate joint pain${sore(jointPrev) ? ' two weeks running, consider a swap' : ''}` };
+    // a set cut for too much work still happens
+    const cut = form === 'sloppy' ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
+    if (form === 'sloppy' && formPrev === 'sloppy') return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
+    if (form === 'sloppy') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: many reps short or sloppy, same weight and reps, aim for all clean' };
+    if (form === 'some') {
+      const base = feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat });
+      if (base.load === 'E') return { ...base, noAdd: true, why: `${base.why}, some reps short or slipping` };
+      return { load: 'C', sets: base.sets, noAdd: true, why: 'Form: some reps short or slipping' };
+    }
     if (workload === 'too_much' || missed >= 2) {
       const r = workload === 'too_much' ? 'workload was too much' : `missed the target by ${missed} reps`;
       return { load: 'E', sets: !focused && missed >= 2 && workload !== 'too_much' ? -1 : 0, why: `E smallest increase: ${r}` };
@@ -424,6 +451,14 @@
     return dids.map((d, i) => {
       if (!d || !(d.reps > 0)) return null;
       if (load === 'hold') return { weight: d.weight, reps: d.reps, move: 'hold' };
+      if (load === 'repeat') return { weight: d.weight, reps: d.reps, move: 'repeat' };
+      if (load === 'C') return { weight: d.weight, reps: d.reps + 1, move: 'C' };
+      if (load === 'back') {
+        if (d.weight == null || !(d.weight > 0) || model.kind === 'none' || model.bodyweight === 'assist') return { weight: d.weight, reps: Math.max(1, d.reps - 1), move: 'back' };
+        let w = roundLoad(Number(d.weight) * 0.975, model, 'floor');
+        if (w == null || w >= d.weight) w = roundLoad(Number(d.weight) - 0.01, model, 'floor');
+        return { weight: w, reps: d.reps, move: 'back' };
+      }
       if (load === 'E') return i === firstDone ? { weight: d.weight, reps: d.reps + 1, move: 'E' } : { weight: d.weight, reps: d.reps, move: 'E' };
       if (load === 'F') {
         if (d.weight == null || model.kind === 'none' || model.bodyweight === 'assist') return { weight: d.weight, reps: Math.max(1, d.reps - 2), move: 'F' };
@@ -453,22 +488,37 @@
 
   // ---------- trend badge ----------
   // how much stronger cur is than prev, as a ratio of estimated maxes (of reps when there's no load)
+  // Sets may carry form (clean|some|sloppy): sloppy sets count one rep fewer.
   function trendRatio(prev, cur, model, bodyweight) {
     if (!prev || !cur || !(prev.reps > 0) || !(cur.reps > 0)) return null;
+    const rp = creditedReps(prev.reps, prev.form); const rc = creditedReps(cur.reps, cur.form);
     const lp = effectiveLoad(prev.weight, model || { kind: 'step' }, bodyweight);
     const lc = effectiveLoad(cur.weight, model || { kind: 'step' }, bodyweight);
-    if (!lp || !lc) return cur.reps / prev.reps;
-    return e1rm(lc, cur.reps) / e1rm(lp, prev.reps);
+    if (!lp || !lc) return rc / rp;
+    return e1rm(lc, rc) / e1rm(lp, rp);
   }
   const trendOf = (r) => (r == null ? null : r > 1.005 ? 'up' : r < 0.995 ? 'down' : 'flat');
-  function trend(prev, cur, model, bodyweight) { return trendOf(trendRatio(prev, cur, model, bodyweight)); }
+  // A flat result is broken by form when both sides have an answer: cleaner than last time is up.
+  function formTie(prevForm, curForm) {
+    const a = formRank(prevForm); const b = formRank(curForm);
+    if (a == null || b == null || a === b) return null;
+    return b < a ? 'up' : 'down';
+  }
+  function trend(prev, cur, model, bodyweight) {
+    const d = trendOf(trendRatio(prev, cur, model, bodyweight));
+    if (d === 'flat' && prev && cur) return formTie(prev.form, cur.form) || d;
+    return d;
+  }
   // one arrow for a whole exercise: the average change of the sets logged so far, each against the
   // same set number last time. null when none of them has anything to compare with.
+  // form: true when the numbers were flat and form decided the arrow.
   function exerciseTrend(pairs, model, bodyweight) {
-    const rs = pairs.map(([p, c]) => trendRatio(p, c, model, bodyweight)).filter((r) => r != null && Number.isFinite(r));
-    if (!rs.length) return null;
-    const r = rs.reduce((a, b) => a + b, 0) / rs.length;
-    return { dir: trendOf(r), pct: Math.round((r - 1) * 100), sets: rs.length };
+    const ok = pairs.map(([p, c]) => [p, c, trendRatio(p, c, model, bodyweight)]).filter(([, , r]) => r != null && Number.isFinite(r));
+    if (!ok.length) return null;
+    const r = ok.reduce((a, [, , x]) => a + x, 0) / ok.length;
+    let dir = trendOf(r); let form = false;
+    if (dir === 'flat') { const t = formTie(ok[0][0].form, ok[0][1].form); if (t) { dir = t; form = true; } }
+    return { dir, pct: Math.round((r - 1) * 100), sets: ok.length, form };
   }
 
   // ---------- starting weights from history ----------
@@ -483,7 +533,7 @@
       for (const st of s.sets) {
         if (isMyo(st)) continue; // a myo total isn't one straight set, so it can't estimate a max
         const load = effectiveLoad(st.weight, model, bodyweight);
-        const e = e1rm(load, st.reps, st.rir || 0);
+        const e = e1rm(load, creditedReps(st.reps, st.form), formRir(st.rir || 0, st.form));
         if (e && (best == null || e > best)) { best = e; top = st; }
       }
       if (best) { sum += best * weights[i]; wsum += weights[i]; per.push({ date: s.date, e1rm: best, top }); }
@@ -593,6 +643,6 @@
     DEFAULT_SETTINGS, DEFAULT_RAMP, isMyo, loadModel, roundLoad, platesPerSide, platesText, e1rm, weightFor, effectiveLoad,
     rirSchedule, repsAt, nextTarget, deloadTarget, targetRange, setsDelta, applySetsDelta, trend, trendRatio, exerciseTrend, historyMax, ageFactor,
     fitWeight, suggestFromHistory, REP_RANGES, repRange, brzycki, repsToBeat, effortReps, weightForReps, stepUp, loadMove,
-    feedbackSetsDelta, feedbackMove, applyMove, strengthDirection, suggestFromSimilar, copyStart, expected1RM, ramp, nextAttempt, restState, clock,
+    feedbackSetsDelta, feedbackMove, applyMove, strengthDirection, FORM_ANSWERS, formRank, creditedReps, formRir, formTie, suggestFromSimilar, copyStart, expected1RM, ramp, nextAttempt, restState, clock,
   };
 });

@@ -135,7 +135,7 @@ function safeLink(v) { const s = str(v, 400); return /^https?:\/\//i.test(s) ? s
 // ---------- history ----------
 // Working sets of one exercise, newest session first: [{ date, workoutId, sets:[{weight,reps,rir}] }]
 function sessionsFor(user, exerciseId, { beforeWorkout = null, limit = 12 } = {}) {
-  const rows = db.prepare(`SELECT s.weight, s.reps, s.logged_at, w.id wid, w.week, m.rirs, w.bodyweight, s.pos, s.kind
+  const rows = db.prepare(`SELECT s.weight, s.reps, s.logged_at, w.id wid, w.week, m.rirs, w.bodyweight, s.pos, s.kind, x.form_answer form
     FROM sets s JOIN wex x ON x.id=s.wex_id JOIN workouts w ON w.id=x.workout_id JOIN mesos m ON m.id=w.meso_id
     WHERE m.user_id=? AND x.exercise_id=? AND s.done=1 AND s.kind IN ${WORKING} AND s.reps>0 ${beforeWorkout ? 'AND w.id<>?' : ''}
     ORDER BY s.logged_at DESC`).all(...[user.id, exerciseId, ...(beforeWorkout ? [beforeWorkout] : [])]);
@@ -147,7 +147,7 @@ function sessionsFor(user, exerciseId, { beforeWorkout = null, limit = 12 } = {}
       by.set(r.wid, { workoutId: r.wid, date: r.logged_at, rir: Math.min(rirs[r.week - 1] ?? 2, 4), bodyweight: r.bodyweight, sets: [] });
     }
     const s = by.get(r.wid);
-    s.sets.push({ weight: r.weight, reps: r.reps, rir: s.rir, pos: r.pos, kind: r.kind });
+    s.sets.push({ weight: r.weight, reps: r.reps, rir: s.rir, pos: r.pos, kind: r.kind, form: r.form || null });
   }
   for (const s of by.values()) s.sets.sort((a, b) => a.pos - b.pos);
   return [...by.values()];
@@ -420,12 +420,15 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
   const bw = prev.bodyweight || latestBodyweight(user);
   const before = w.week >= 3 ? db.prepare('SELECT * FROM workouts WHERE meso_id=? AND day_id=? AND week=?').get(w.meso_id, w.day_id, w.week - 2) : null;
   const rirPrev = rirs[prev.week - 1] ?? 0; const rirBefore = before ? rirs[before.week - 1] ?? 0 : 0;
-  const bestOf = (sets, rir) => {
+  // form: short or sloppy reps mean that week's RIR guess was off (0 RIR), sloppy sets count a rep fewer
+  const bestOf = (sets, rir0, form) => {
     let best = null;
+    const rir = E.formRir(rir0, form);
     for (const t of sets) {
       if (!t.done || !(t.reps > 0) || t.skipped || E.isMyo(t) || t.kind === 'warmup' || t.kind === 'attempt') continue;
-      const e = E.e1rm(t.weight > 0 ? t.weight : t.reps, t.reps, rir);
-      if (e && (!best || e > best.e)) best = { e, weight: t.weight, reps: t.reps, rir };
+      const reps = E.creditedReps(t.reps, form);
+      const e = E.e1rm(t.weight > 0 ? t.weight : reps, reps, rir);
+      if (e && (!best || e > best.e)) best = { e, weight: t.weight, reps, rir };
     }
     return best;
   };
@@ -442,8 +445,8 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
     for (const i of idx) {
       const p = plan[i];
       if (!p.bx) continue;
-      const a = bestOf(db.prepare('SELECT * FROM sets WHERE wex_id=?').all(p.bx.id), rirBefore);
-      const b = bestOf(p.work, rirPrev);
+      const a = bestOf(db.prepare('SELECT * FROM sets WHERE wex_id=?').all(p.bx.id), rirBefore, p.bx.form_answer);
+      const b = bestOf(p.work, rirPrev, p.x.form_answer);
       if (a && b) pairs.push([{ ...a, model: p.model }, { ...b, model: p.model }]);
     }
     const strength = E.strengthDirection(pairs, null, bw);
@@ -466,13 +469,15 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       }
       const joint = p.x.joint_answer || (p.x.joint_pain === 'painful' ? 'moderate' : null);
       const jointPrev = p.bx ? p.bx.joint_answer || (p.bx.joint_pain === 'painful' ? 'moderate' : null) : null;
-      const mv = E.feedbackMove({ priority, pump: c.pump, workload: c.workload, joint, jointPrev, missed, beat: any ? Math.max(0, beat) : 0 });
+      const mv = E.feedbackMove({ priority, pump: c.pump, workload: c.workload, joint, jointPrev, missed, beat: any ? Math.max(0, beat) : 0,
+        form: p.x.form_answer, formPrev: p.bx ? p.bx.form_answer : null });
       // non-focused muscles take one move at most: with an added set, the load only nudges up (E + D)
       const focused = priority === 'emphasize' || priority === 'focus';
       if (!focused && counts[k] > p.count0 && mv.load === 'normal') { mv.load = 'E'; mv.why = 'E smallest increase: a set was added instead'; }
       // a held or backed-off exercise takes no added sets (moderate joint pain holds that exercise steady)
+      // so does an exercise whose form slipped (12/9)
       let noAdd = false;
-      if ((mv.load === 'hold' || mv.load === 'F') && p.count > p.count0) { p.count = p.count0; noAdd = true; }
+      if ((mv.load === 'hold' || mv.load === 'F' || mv.noAdd) && p.count > p.count0) { p.count = p.count0; noAdd = mv.noAdd && mv.load !== 'hold' && mv.load !== 'F' ? 'form' : 'joints'; }
       if (mv.sets < 0) p.count = Math.max(1, p.count + mv.sets);
       p.swap = !!mv.swap;
       const dids = p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt'))
@@ -486,7 +491,10 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const LABEL = { A: 'A: more weight, same reps', B: 'B: more weight, fewer reps', C: 'C: same weight, +1 rep' };
       const reason = mv.why.includes(': ') ? mv.why.slice(mv.why.indexOf(': ') + 2) : '';
       const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
-      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : noAdd ? 'Same sets: no added set while joints hurt' : d.why}. Range ${p.range[0]}–${p.range[1]} reps.`;
+      const noAddWhy = noAdd === 'form' ? 'Same sets: no added set while form slipped' : 'Same sets: no added set while joints hurt';
+      // the muscle's added set may have gone to (and been trimmed from) another exercise: don't claim it here
+      const setWhy = noAdd ? noAddWhy : mv.noAdd && d.delta > 0 && p.count <= p.count0 ? 'Same sets: no added set while form slipped' : d.why;
+      p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : setWhy}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
 }
@@ -511,7 +519,7 @@ function trendBaseline(user, m, w, exerciseId, starts = mesoStarts(user)) {
   const args = [user.id, m.id, exerciseId, ...(deload ? [] : [w.week])];
   // "latest" = most recently started, by its first logged set (imported mesos keep RP's creation date,
   // which can be out of order; the last logged set moves when an old set is edited later)
-  const rows = db.prepare(`SELECT x.id xid, x.pos xpos, pm.id mid, d.pos dpos
+  const rows = db.prepare(`SELECT x.id xid, x.pos xpos, x.form_answer form, pm.id mid, d.pos dpos
     FROM wex x JOIN workouts pw ON pw.id=x.workout_id JOIN mesos pm ON pm.id=pw.meso_id
     JOIN meso_days d ON d.id=pw.day_id
     WHERE pm.user_id=? AND pm.id<>? AND x.exercise_id=? AND x.removed=0 AND ${weekCond}
@@ -521,7 +529,8 @@ function trendBaseline(user, m, w, exerciseId, starts = mesoStarts(user)) {
   const key = (r) => [-(starts.get(r.mid) ?? 0), -r.mid, r.dpos === pos ? 0 : 1, Math.abs(r.dpos - pos), r.xpos];
   const cmp = (a, b) => { const ka = key(a); const kb = key(b); for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i]; return 0; };
   const hit = rows.reduce((best, r) => (cmp(r, best) < 0 ? r : best));
-  return db.prepare(`SELECT weight, reps FROM sets WHERE wex_id=? AND done=1 AND kind IN ${WORKING} AND reps>0 ORDER BY pos`).all(hit.xid);
+  return db.prepare(`SELECT weight, reps FROM sets WHERE wex_id=? AND done=1 AND kind IN ${WORKING} AND reps>0 ORDER BY pos`).all(hit.xid)
+    .map((r) => ({ ...r, form: hit.form || null }));
 }
 // Did a logged set meet its target? Same weight: reps at or above the target. Another weight: reps at
 // or above what that weight needs for the same effort. Sets with no rep target (effort only) give null.
@@ -564,7 +573,8 @@ function workoutView(user, id) {
         const isWork = ['regular', 'myo', 'myomatch'].includes(t.kind);
         const tb = isWork ? trendSets[wi] || null : null;
         const l = isWork ? last[wi++] || null : null;
-        if (t.done && tb) pairs.push([tb, { weight: t.weight, reps: t.reps }]);
+        const curForm = x.joint_stale ? null : x.form_answer; // re-asked after an undo: no tie-break until answered
+        if (t.done && tb) pairs.push([tb, { weight: t.weight, reps: t.reps, form: curForm }]);
         // a different weight than planned: the rep target follows, at the same effort
         let adj = null;
         const echo = !t.done && t.reps != null && t.reps === t.target_reps; // reps saved as a copy of the plan
@@ -573,7 +583,7 @@ function workoutView(user, id) {
         }
         return {
           ...t, reps: adj != null && echo ? null : t.reps, last: l, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
-          trend: t.done && tb && isWork ? E.trend(tb, { weight: t.weight, reps: t.reps }, model, bw) : null,
+          trend: t.done && tb && isWork ? E.trend(tb, { weight: t.weight, reps: t.reps, form: curForm }, model, bw) : null,
           on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn }) : null,
           plates: model.kind === 'plates' && (t.weight ?? t.target_weight) != null ? E.platesPerSide(t.weight ?? t.target_weight, model) : null,
         };
@@ -762,9 +772,9 @@ function rampPreview(user, exerciseId, expected, includeOptional) {
 
 function wexAction(user, id, b) {
   const x = wexOf(user, id);
-  touchWorkout(user, x.workout_id, { mustUnlock: !['note', 'pin', 'rest'].includes(b.action) });
+  const tw = touchWorkout(user, x.workout_id, { mustUnlock: !['note', 'pin', 'rest'].includes(b.action) });
   const act = b.action;
-  return db.transaction(() => {
+  const out = db.transaction(() => {
     if (act === 'addSet') {
       const last = db.prepare('SELECT * FROM sets WHERE wex_id=? ORDER BY pos DESC LIMIT 1').get(id);
       db.prepare('INSERT INTO sets(wex_id,pos,kind,target_weight,target_reps,range_low,range_high) VALUES(?,?,?,?,?,?,?)')
@@ -781,16 +791,21 @@ function wexAction(user, id, b) {
       const sug = suggestFor(user, e, { rir: 2, excludeWorkout: x.workout_id });
       const model = E.loadModel(e.equipment, s);
       const w = sug && sug.confidence !== 'hint' ? sug.weight : null; const r = sug && sug.confidence !== 'hint' ? sug.reps : null;
-      db.prepare('UPDATE wex SET exercise_id=?, orig_exercise_id=?, suggestion=?, joint_pain=NULL, joint_answer=NULL WHERE id=?')
+      db.prepare('UPDATE wex SET exercise_id=?, orig_exercise_id=?, suggestion=?, joint_pain=NULL, joint_answer=NULL, form_answer=NULL WHERE id=?')
         .run(e.id, b.scope === 'today' ? (x.orig_exercise_id || x.exercise_id) : null, sug ? JSON.stringify(cleanSug(sug)) : null, id);
       const range = w != null ? E.targetRange(w, model) : null;
       db.prepare('UPDATE sets SET target_weight=?, target_reps=?, range_low=?, range_high=?, weight=NULL WHERE wex_id=? AND done=0')
         .run(model.kind === 'none' ? null : w, r, range ? range[0] : null, range ? range[1] : null, id);
     } else if (act === 'jointAnswer') {
       if (!JOINT_ANSWERS.includes(b.value)) throw new Bad('Pick how your joints felt');
+      if (b.form != null && !E.FORM_ANSWERS.includes(b.form)) throw new Bad('Pick how your reps were');
       applyJoint(x, b.value);
+      if (b.form != null) db.prepare('UPDATE wex SET form_answer=? WHERE id=?').run(b.form, x.id);
       // the muscle already checked in today: keep its worst joint answer current
       db.prepare('UPDATE checkins SET joints=? WHERE workout_id=? AND muscle=?').run(muscleJoints(x.workout_id, x.muscle), x.workout_id, x.muscle);
+    } else if (act === 'formAnswer') {
+      if (!E.FORM_ANSWERS.includes(b.value)) throw new Bad('Pick how your reps were');
+      db.prepare('UPDATE wex SET form_answer=? WHERE id=?').run(b.value, x.id);
     } else if (act === 'joint') {
       db.prepare('UPDATE wex SET joint_pain=? WHERE id=?').run(['some', 'painful'].includes(b.value) ? b.value : null, id);
     } else if (act === 'rest') {
@@ -822,6 +837,9 @@ function wexAction(user, id, b) {
     } else throw new Bad('Unknown action');
     return {};
   })();
+  // a changed joint or form answer on a finished workout: next week's copy is rebuilt if untouched
+  if ((act === 'jointAnswer' || act === 'formAnswer') && tw.status !== 'pending') refreshNext(tw);
+  return out;
 }
 function addExerciseToWorkout(user, workoutId, b) {
   const w = touchWorkout(user, workoutId);
@@ -873,6 +891,13 @@ function checkin(user, workoutId, b) {
     db.prepare(`INSERT INTO checkins(workout_id,muscle,pump,workload,joints,created_at) VALUES(?,?,?,?,?,?)
       ON CONFLICT(workout_id,muscle) DO UPDATE SET pump=excluded.pump, workload=excluded.workload, joints=excluded.joints, stale=0`)
       .run(w.id, muscle, pick(b.pump, ['low', 'good', 'great']), pick(b.workload, ['easy', 'right', 'pushed', 'too_much']), joints, now());
+    // form per exercise (12/9), same exercises as the joint answers
+    if (b.exForm && typeof b.exForm === 'object') {
+      for (const [k, v] of Object.entries(b.exForm)) {
+        if (!E.FORM_ANSWERS.includes(v)) continue;
+        db.prepare('UPDATE wex SET form_answer=? WHERE id=? AND workout_id=? AND muscle=? AND removed=0').run(v, Number(k), w.id, muscle);
+      }
+    }
     if (per.length) {
       for (const { x, v } of per) applyJoint(x, v);
       // answers given earlier today (after each exercise) count toward the muscle too
@@ -975,14 +1000,14 @@ function mesoView(user, id) {
 function mesoSummary(user, id) {
   const v = mesoView(user, id);
   const s = settingsOf(user);
-  const ex = db.prepare(`SELECT x.exercise_id, e.name, e.equipment, w.week, w.id wid, s.weight, s.reps, s.kind, s.result FROM wex x JOIN workouts w ON w.id=x.workout_id
+  const ex = db.prepare(`SELECT x.exercise_id, e.name, e.equipment, w.week, w.id wid, s.weight, s.reps, s.kind, s.result, x.form_answer form FROM wex x JOIN workouts w ON w.id=x.workout_id
     JOIN exercises e ON e.id=x.exercise_id JOIN sets s ON s.wex_id=x.id WHERE w.meso_id=? AND s.done=1 AND s.kind<>'warmup' AND s.reps>0 ORDER BY w.week`).all(id);
   const best = {};
   for (const r of ex) {
-    const e1 = E.isMyo(r) ? 0 : E.e1rm(r.weight, r.reps) || 0;
+    const e1 = E.isMyo(r) ? 0 : E.e1rm(r.weight, E.creditedReps(r.reps, r.form)) || 0;
     const b = best[r.exercise_id] || (best[r.exercise_id] = { name: r.name, first: null, best: null, weeks: {} });
     if (!b.first) b.first = r;
-    if (e1 && (!b.best || e1 > (E.e1rm(b.best.weight, b.best.reps) || 0))) b.best = r;
+    if (e1 && (!b.best || e1 > (E.e1rm(b.best.weight, E.creditedReps(b.best.reps, b.best.form)) || 0))) b.best = r;
     (b.weeks[r.week] = b.weeks[r.week] || []).push(`${r.weight ?? 'BW'}×${r.reps}`);
   }
   const totalSets = ex.filter((r) => r.kind !== 'attempt').length;
@@ -1156,7 +1181,7 @@ function currentMax(user, exerciseId, model, bw) {
     let best = null;
     for (const t of g.sets) {
       if (E.isMyo(t)) continue;
-      const e = E.e1rm(E.effectiveLoad(t.weight, model, bw), t.reps, addRir ? g.rir : 0) || 0;
+      const e = E.e1rm(E.effectiveLoad(t.weight, model, bw), E.creditedReps(t.reps, t.form), addRir ? E.formRir(g.rir, t.form) : 0) || 0;
       if (e && (!best || e > best.e)) best = { e, set: t };
     }
     return best;
@@ -1179,13 +1204,13 @@ function exerciseDetail(user, id) {
   const s = settingsOf(user);
   const model = E.loadModel(e.equipment, s);
   const bw = latestBodyweight(user);
-  const rows = db.prepare(`SELECT s.weight, s.reps, s.kind, s.result, s.logged_at, w.week, w.id wid, m.id mid, m.name mname, m.weeks, m.deload, d.pos dpos
+  const rows = db.prepare(`SELECT s.weight, s.reps, s.kind, s.result, s.logged_at, w.week, w.id wid, m.id mid, m.name mname, m.weeks, m.deload, d.pos dpos, x.form_answer form
     FROM sets s JOIN wex x ON x.id=s.wex_id JOIN workouts w ON w.id=x.workout_id JOIN meso_days d ON d.id=w.day_id JOIN mesos m ON m.id=w.meso_id
     WHERE m.user_id=? AND x.exercise_id=? AND s.done=1 ORDER BY s.logged_at DESC, s.pos`).all(user.id, id);
   const groups = []; const byW = new Map();
   for (const r of rows) {
     if (!byW.has(r.wid)) {
-      const g = { workoutId: r.wid, mesoId: r.mid, meso: r.mname, week: r.week, day: r.dpos + 1, deload: !!r.deload && r.week === r.weeks, date: r.logged_at, sets: [] };
+      const g = { workoutId: r.wid, mesoId: r.mid, meso: r.mname, week: r.week, day: r.dpos + 1, deload: !!r.deload && r.week === r.weeks, date: r.logged_at, form: r.form || null, sets: [] };
       byW.set(r.wid, g); groups.push(g);
     }
     byW.get(r.wid).sets.unshift({ weight: r.weight, reps: r.reps, kind: r.kind, result: r.result });
@@ -1193,7 +1218,7 @@ function exerciseDetail(user, id) {
   // estimated 1RM over time (best per session)
   const chart = groups.map((g) => {
     let best = 0;
-    for (const t of g.sets) if (t.kind !== 'warmup' && !E.isMyo(t) && t.reps > 0) best = Math.max(best, E.e1rm(E.effectiveLoad(t.weight, model, bw), t.reps) || 0);
+    for (const t of g.sets) if (t.kind !== 'warmup' && !E.isMyo(t) && t.reps > 0) best = Math.max(best, E.e1rm(E.effectiveLoad(t.weight, model, bw), E.creditedReps(t.reps, g.form)) || 0);
     return { date: g.date, e1rm: Math.round(best * 10) / 10 };
   }).filter((p) => p.e1rm > 0).reverse();
   const work = rows.filter((r) => r.kind !== 'warmup' && r.reps > 0);
@@ -1227,14 +1252,14 @@ function addExerciseNote(user, exerciseId, b) {
 function progress(user) {
   const s = settingsOf(user);
   const bw = latestBodyweight(user);
-  const rows = db.prepare(`SELECT x.exercise_id, e.name, e.equipment, s.weight, s.reps, s.kind, s.result, s.logged_at FROM sets s JOIN wex x ON x.id=s.wex_id
+  const rows = db.prepare(`SELECT x.exercise_id, e.name, e.equipment, s.weight, s.reps, s.kind, s.result, s.logged_at, x.form_answer form FROM sets s JOIN wex x ON x.id=s.wex_id
     JOIN workouts w ON w.id=x.workout_id JOIN mesos m ON m.id=w.meso_id JOIN exercises e ON e.id=x.exercise_id
     WHERE m.user_id=? AND s.done=1 AND s.kind<>'warmup' AND s.reps>0 ORDER BY s.logged_at`).all(user.id);
   const by = {};
   for (const r of rows) {
     const model = E.loadModel(r.equipment, s);
     const b = by[r.exercise_id] || (by[r.exercise_id] = { id: r.exercise_id, name: r.name, equipment: r.equipment, sessions: 0, last: 0, heaviest: null, e1rm: null, tested: null, recent: [] });
-    const e1 = E.isMyo(r) ? 0 : E.e1rm(E.effectiveLoad(r.weight, model, bw), r.reps) || 0;
+    const e1 = E.isMyo(r) ? 0 : E.e1rm(E.effectiveLoad(r.weight, model, bw), E.creditedReps(r.reps, r.form)) || 0;
     if (r.weight != null && (b.heaviest == null || r.weight > b.heaviest.weight)) { b.heaviest = { weight: r.weight, reps: r.reps, at: r.logged_at }; b.recent.push({ type: 'Heaviest', text: `${r.weight} ${s.units} × ${r.reps}`, at: r.logged_at }); }
     if (e1 && (b.e1rm == null || e1 > b.e1rm.value * 1.001)) { b.e1rm = { value: Math.round(e1), at: r.logged_at }; }
     if (r.kind === 'attempt' && r.result === 'made' && (b.tested == null || r.weight > b.tested.weight)) { b.tested = { weight: r.weight, at: r.logged_at }; b.recent.push({ type: 'Tested 1RM', text: `${r.weight} ${s.units}`, at: r.logged_at }); }

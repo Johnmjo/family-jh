@@ -416,3 +416,57 @@ test('undoing a set re-asks feedback (answers kept to prefill); editing feedback
   assert.equal(S.workoutView(U(), w1.id).exercises[0].joint_answer, 'none');
   S.updateSettings(U(), { progression: 'classic' });
 });
+
+test('form: saved with joint pain and in the check-in; drives next week and the arrows', () => {
+  S.updateSettings(U(), { progression: 'feedback' });
+  const press = ex('Machine Chest Press'); const fly = ex('Cable Chest Fly') || db.prepare("SELECT * FROM exercises WHERE muscle='Chest' AND owner_id IS NULL AND id<>? ORDER BY id LIMIT 1").get(press.id);
+  const mk = (name) => S.createMeso(U(), { name, weeks: 4, priorities: { Chest: 'emphasize' },
+    days: [{ label: 'A', slots: [{ exercise_id: press.id, sets: 2, start: { weight: 100, reps: 10 } }, { exercise_id: fly.id, sets: 2, start: { weight: 30, reps: 12 } }] }] });
+  const id = mk('Form A');
+  const [w1, w2, w3] = S.mesoView(U(), id).days[0].workouts;
+  let w = S.workoutView(U(), w1.id);
+  logAll(w, (x) => (x.exercise.id === press.id ? { weight: 100, reps: 10 } : { weight: 30, reps: 12 }));
+  const px = w.exercises.find((x) => x.exercise.id === press.id); const fx = w.exercises.find((x) => x.exercise.id === fly.id);
+  assert.throws(() => S.wexAction(U(), px.id, { action: 'jointAnswer', value: 'none', form: 'meh' }), /reps were/);
+  S.wexAction(U(), px.id, { action: 'jointAnswer', value: 'none', form: 'sloppy' });
+  S.checkin(U(), w.id, { muscle: 'Chest', pump: 'low', workload: 'right', exJoints: { [fx.id]: 'none' }, exForm: { [fx.id]: 'some' } });
+  w = S.workoutView(U(), w1.id);
+  assert.equal(w.exercises.find((x) => x.id === px.id).form_answer, 'sloppy');
+  assert.equal(w.exercises.find((x) => x.id === fx.id).form_answer, 'some');
+  S.workoutAction(U(), w.id, { action: 'finish' });
+  w = S.workoutView(U(), w2.id);
+  const p2 = w.exercises.find((x) => x.exercise.id === press.id); const f2 = w.exercises.find((x) => x.exercise.id === fly.id);
+  assert.deepEqual(p2.sets.map((s) => [s.target_weight, s.target_reps]), [[100, 10], [100, 10]], 'sloppy: same weight and reps, no added set');
+  assert.match(p2.why, /Clean-up week/); assert.match(p2.why, /no added set while form slipped/);
+  assert.deepEqual(f2.sets.map((s) => [s.target_weight, s.target_reps]), [[30, 13], [30, 13]], 'some: same weight, +1 rep, no added set');
+  assert.match(f2.why, /^C: same weight, \+1 rep, some reps short or slipping/);
+  assert.notEqual(p2.joint_pain, 'flagged', 'form never sets the joint flag');
+  // editing the answer on the finished workout rebuilds the untouched next week
+  S.wexAction(U(), px.id, { action: 'formAnswer', value: 'clean' });
+  const p2b = S.workoutView(U(), w2.id).exercises.find((x) => x.exercise.id === press.id);
+  assert.ok(p2b.sets.length > 2 || p2b.sets[0].target_weight > 100 || p2b.sets[0].target_reps > 10, 'clean now progresses');
+  S.wexAction(U(), px.id, { action: 'formAnswer', value: 'sloppy' });
+  // week 2 sloppy again: back off one step
+  w = S.workoutView(U(), w2.id);
+  logAll(w, (x, s) => ({ weight: s.target_weight, reps: s.target_reps || 10 }));
+  const p2x = w.exercises.find((x) => x.exercise.id === press.id); const f2x = w.exercises.find((x) => x.exercise.id === fly.id);
+  S.checkin(U(), w.id, { muscle: 'Chest', pump: 'good', workload: 'right', exJoints: { [p2x.id]: 'none', [f2x.id]: 'none' }, exForm: { [p2x.id]: 'sloppy', [f2x.id]: 'clean' } });
+  S.workoutAction(U(), w.id, { action: 'finish', force: true });
+  const p3 = S.workoutView(U(), w3.id).exercises.find((x) => x.exercise.id === press.id);
+  assert.ok(p3.sets[0].target_weight < 100, 'two sloppy weeks: lighter');
+  assert.match(p3.why, /form slipped two weeks running/);
+  // next meso, same week 1: same numbers, cleaner form = up arrow decided by form
+  const id2 = mk('Form B');
+  w = S.workoutView(U(), S.mesoView(U(), id2).days[0].workouts[0].id);
+  logAll(w, (x) => (x.exercise.id === press.id ? { weight: 100, reps: 10 } : { weight: 30, reps: 12 }));
+  const fx2 = w.exercises.find((x) => x.exercise.id === fly.id);
+  S.wexAction(U(), fx2.id, { action: 'jointAnswer', value: 'none', form: 'clean' });
+  w = S.workoutView(U(), w.id);
+  const fl = w.exercises.find((x) => x.exercise.id === fly.id);
+  assert.equal(fl.sets[0].trend, 'up', 'same load, cleaner form');
+  assert.equal(fl.trend.dir, 'up'); assert.equal(fl.trend.form, true);
+  const pr = w.exercises.find((x) => x.exercise.id === press.id);
+  assert.equal(pr.sets[0].trend, 'up', 'last meso was sloppy: counts one rep fewer, so 100x10 now is stronger');
+  assert.equal(pr.trend.form, false);
+  S.updateSettings(U(), { progression: 'classic' });
+});
