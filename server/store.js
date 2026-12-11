@@ -366,9 +366,10 @@ function generate(user, w) {
       const e = exercise(user, exId);
       const model = E.loadModel(e.equipment, s);
       const sameEx = exId === p.x.exercise_id;
-      const count = isDeload ? Math.min(2, p.count) : p.count;
+      // deload (12/11, John's OK, per the 2023 deload consensus): half of last hard week's sets, rounded up
+      const count = isDeload ? Math.max(1, Math.ceil(p.count / 2)) : p.count;
       const xid = Number(db.prepare('INSERT INTO wex(workout_id,pos,exercise_id,muscle,start_sets,rest_goal,why,plan_1rm) VALUES(?,?,?,?,?,?,?,?)')
-        .run(w.id, pos, exId, p.x.muscle, p.x.start_sets, p.x.rest_goal, isDeload ? 'Deload: 2 easy sets, about 90% weight' : (fb && sameEx && p.why) || why[p.x.muscle] || null, 0).lastInsertRowid);
+        .run(w.id, pos, exId, p.x.muscle, p.x.start_sets, p.x.rest_goal, isDeload ? `Deload: ${count} easy set${count === 1 ? '' : 's'} (half of last week), about 90% weight` : (fb && sameEx && p.why) || why[p.x.muscle] || null, 0).lastInsertRowid);
       // the working sets from last week, the attempt of a 1RM test counting as the set it replaced
       const src = sameEx ? p.work.filter((t) => t.kind !== 'attempt' || t === p.work.find((a) => a.kind === 'attempt')) : [];
       let first = null;
