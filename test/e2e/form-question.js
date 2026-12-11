@@ -27,10 +27,11 @@ const WID = Number(process.argv[2] || 14); const OUT = process.argv[3] || null;
   console.log('feedback sheet open:', !!(await p.$('.sheet .fb')));
   console.log('form tiles:', await p.$$eval('.sheet .fb-form button', (e) => e.map((b) => `${b.innerText}${b.classList.contains('on') ? ' [on]' : ''}`)));
   const before = await p.$eval('.sheet [data-fbsave]', (e) => e.disabled);
-  // answer joint pain (and pump/volume if asked); form stays on clean by default
+  // answer everything but form: Save must stay locked until form is picked (nothing starts selected)
   for (const g of await p.$$('.sheet .fb-tiles:not(.fb-form)')) await (await g.$('button:nth-child(1)')).click();
-  console.log('save disabled before/after other answers:', before, await p.$eval('.sheet [data-fbsave]', (e) => e.disabled));
+  console.log('form preselected:', await p.$$eval('.sheet .fb-form button.on', (e) => e.length), '| save disabled before / after other answers:', before, await p.$eval('.sheet [data-fbsave]', (e) => e.disabled));
   await p.click(`.sheet .fb-form[data-k="f${x.id}"] [data-v="some"]`);
+  console.log('save disabled after form:', await p.$eval('.sheet [data-fbsave]', (e) => e.disabled));
   if (OUT) await p.screenshot({ path: `${OUT}/form-sheet.png` });
   await p.click('.sheet [data-fbsave]'); await p.waitForTimeout(1200);
   w = await api();
