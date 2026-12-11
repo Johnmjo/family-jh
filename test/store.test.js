@@ -470,3 +470,19 @@ test('form: saved with joint pain and in the check-in; drives next week and the 
   assert.equal(pr.trend.form, false);
   S.updateSettings(U(), { progression: 'classic' });
 });
+
+test('deload: half of last hard week\'s sets, rounded up, at least 1', () => {
+  const press = ex('Machine Chest Press'); const curl = ex('Concentration Curl'); const fly = db.prepare("SELECT * FROM exercises WHERE muscle='Triceps' AND owner_id IS NULL ORDER BY id LIMIT 1").get();
+  const id = S.createMeso(U(), { name: 'Deload half', weeks: 2, priorities: {},
+    days: [{ label: 'A', slots: [{ exercise_id: press.id, sets: 5, start: { weight: 100, reps: 10 } }, { exercise_id: curl.id, sets: 2, start: { weight: 25, reps: 12 } }, { exercise_id: fly.id, sets: 1, start: { weight: 40, reps: 12 } }] }] });
+  const [w1, w2] = S.mesoView(U(), id).days[0].workouts;
+  const w = S.workoutView(U(), w1.id);
+  logAll(w, (x, s) => ({ weight: s.target_weight, reps: s.target_reps }));
+  S.workoutAction(U(), w.id, { action: 'finish', force: true });
+  const dl = S.workoutView(U(), w2.id);
+  assert.ok(dl.isDeload);
+  const n = (e) => dl.exercises.find((x) => x.exercise.id === e.id).sets.length;
+  assert.equal(n(press), 3, '5 -> 3'); assert.equal(n(curl), 1, '2 -> 1'); assert.equal(n(fly), 1, '1 stays 1');
+  assert.match(dl.exercises.find((x) => x.exercise.id === press.id).why, /^Deload: 3 easy sets \(half of last week\)/);
+  assert.match(dl.exercises.find((x) => x.exercise.id === curl.id).why, /^Deload: 1 easy set \(/);
+});

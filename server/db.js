@@ -181,6 +181,11 @@ if (db.pragma('user_version', { simple: true }) < 2) {
   db.transaction(() => { rebuildStale(); db.pragma('user_version = 2'); })();
 }
 
+// v3 (12/11): deload sets became half of last hard week's (were 2 each); rebuild untouched upcoming workouts
+if (db.pragma('user_version', { simple: true }) < 3) {
+  db.transaction(() => { rebuildStale(); db.pragma('user_version = 3'); })();
+}
+
 // ---------- built-in exercise library (from data/exercises.csv) ----------
 function parseCsvLine(l) {
   const out = []; let cur = ''; let q = false;
