@@ -222,7 +222,7 @@ function exCard(x, isOpen, idx) {
 // One full sheet, laid out like the RP app: joint pain per exercise, then the muscle's pump and volume
 // (plus soreness first when it's also the muscle's first set). Save unlocks once everything is answered.
 const JOINT_OPTS = [['none', 'None'], ['low', 'Low pain'], ['moderate', 'Moderate pain'], ['severe', 'A lot of pain']];
-// form and range of motion (12/9): starts on clean, so a normal exercise costs no extra tap
+// form and range of motion (12/9): answered every time, like joint pain (12/11: starting on clean made it easy to miss)
 const FORM_OPTS = [['clean', 'Full range, clean'], ['some', 'Some reps short or slipping'], ['sloppy', 'Many reps short or sloppy']];
 const FORM_SHORT = { some: 'some reps short', sloppy: 'many reps short or sloppy' };
 const PUMP_OPTS = [['low', 'Low pump'], ['good', 'Moderate pump'], ['great', 'Amazing pump']];
@@ -249,7 +249,7 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
       <div class="fb-top"><div class="h1">Feedback</div><button type="button" class="fb-x" data-fbx aria-label="Close">${icon('x', 26, 2.2)}</button></div>
       ${withSoreness ? sec(`${esc(muscle)} soreness`, 'sore', `How did your ${m} recover since your last ${m} session?`, tiles('sore', SORE_OPTS, curSore)) : ''}
       ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS, x.joint_answer))
-        + sec('Form and range of motion', 'form', `How were your reps on ${esc(x.exercise.name)}?`, tiles(`f${x.id}`, FORM_OPTS, x.form_answer || 'clean').replace('class="fb-tiles c3"', 'class="fb-tiles c3 fb-form"'))).join('')}
+        + sec('Form and range of motion', 'form', `How were your reps on ${esc(x.exercise.name)}?`, tiles(`f${x.id}`, FORM_OPTS, x.form_answer).replace('class="fb-tiles c3"', 'class="fb-tiles c3 fb-form"'))).join('')}
       ${jointOnly ? '' : sec(`${esc(muscle)} pump`, 'pump', `How much of a pump did you get today in your ${m}?`, tiles('pump', PUMP_OPTS, prev.pump))}
       ${jointOnly ? '' : sec(`${esc(muscle)} volume`, 'volume', `How was the volume of work (number of hard sets) for your ${m}?`, tiles('workload', VOL_OPTS, prev.workload))}
       <div class="fb-foot"><button type="button" class="btn ghost" data-fbcancel>Cancel</button><button type="button" class="btn primary" data-fbsave disabled>${withSoreness ? 'Log set and save' : 'Save'}</button></div></div>`;
@@ -257,7 +257,7 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
       onMount: (el, close) => {
         el.classList.add('fb-sheet');
         const val = (k) => el.querySelector(`[data-k="${k}"] .on`)?.dataset.v;
-        const keys = [...(withSoreness ? ['sore'] : []), ...exercises.map((x) => `j${x.id}`), ...(jointOnly ? [] : ['pump', 'workload'])];
+        const keys = [...(withSoreness ? ['sore'] : []), ...exercises.flatMap((x) => [`j${x.id}`, `f${x.id}`]), ...(jointOnly ? [] : ['pump', 'workload'])];
         const save = el.querySelector('[data-fbsave]');
         const refresh = () => { save.disabled = !keys.every((k) => val(k)); };
         refresh();
@@ -270,7 +270,7 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
             if (!keys.every((k) => val(k))) return;
             const r = { soreness: withSoreness ? val('sore') : undefined, pump: val('pump'), workload: val('workload'),
               exJoints: Object.fromEntries(exercises.map((x) => [x.id, val(`j${x.id}`)])),
-              exForm: Object.fromEntries(exercises.map((x) => [x.id, val(`f${x.id}`) || 'clean'])) };
+              exForm: Object.fromEntries(exercises.map((x) => [x.id, val(`f${x.id}`)])) };
             (async () => {
               if (onSave && !(await saveInSheet(el, b, () => onSave(r)))) return; // failed: stays open with your answers
               done = true; close(); resolve(r);
