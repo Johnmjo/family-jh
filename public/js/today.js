@@ -244,12 +244,14 @@ function feedbackSheet(muscle, exercises, { withSoreness = false, jointOnly = fa
     const head = (title, help) => `<div class="fb-h">${title}<button type="button" class="fb-help" data-help="${help}" aria-label="About ${title}">${icon('info', 20, 2)}</button></div>`;
     const sec = (title, help, q, body) => `<section class="fb-sec">${head(title, help)}<p class="fb-q">${q}</p>${body}</section>`;
     const curSore = withSoreness && W.soreness[muscle] ? W.soreness[muscle].answer : null;
-    const prev = checkinOf(muscle) || {}; // earlier answers (an edit, or re-asked after an undo) start selected
+    // an edit starts on your saved answers; a re-ask after undoing a set starts blank (John, 12/11)
+    const c0 = checkinOf(muscle); const prev = c0 && !c0.stale ? c0 : {};
+    const own = (x, v) => (x.joint_stale ? null : v);
     const html = `<div class="fb">
       <div class="fb-top"><div class="h1">Feedback</div><button type="button" class="fb-x" data-fbx aria-label="Close">${icon('x', 26, 2.2)}</button></div>
       ${withSoreness ? sec(`${esc(muscle)} soreness`, 'sore', `How did your ${m} recover since your last ${m} session?`, tiles('sore', SORE_OPTS, curSore)) : ''}
-      ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS, x.joint_answer))
-        + sec('Form and range of motion', 'form', `How were your reps on ${esc(x.exercise.name)}?`, tiles(`f${x.id}`, FORM_OPTS, x.form_answer).replace('class="fb-tiles c3"', 'class="fb-tiles c3 fb-form"'))).join('')}
+      ${exercises.map((x) => sec('Joint pain', 'joint', `How did your joints feel during ${esc(x.exercise.name)}?`, tiles(`j${x.id}`, JOINT_OPTS, own(x, x.joint_answer)))
+        + sec('Form and range of motion', 'form', `How were your reps on ${esc(x.exercise.name)}?`, tiles(`f${x.id}`, FORM_OPTS, own(x, x.form_answer)).replace('class="fb-tiles c3"', 'class="fb-tiles c3 fb-form"'))).join('')}
       ${jointOnly ? '' : sec(`${esc(muscle)} pump`, 'pump', `How much of a pump did you get today in your ${m}?`, tiles('pump', PUMP_OPTS, prev.pump))}
       ${jointOnly ? '' : sec(`${esc(muscle)} volume`, 'volume', `How was the volume of work (number of hard sets) for your ${m}?`, tiles('workload', VOL_OPTS, prev.workload))}
       <div class="fb-foot"><button type="button" class="btn ghost" data-fbcancel>Cancel</button><button type="button" class="btn primary" data-fbsave disabled>${withSoreness ? 'Log set and save' : 'Save'}</button></div></div>`;
