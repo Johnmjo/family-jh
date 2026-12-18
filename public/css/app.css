@@ -63,6 +63,8 @@ body.routing::after { content: 'Loading…'; position: fixed; z-index: 60; left:
 .row { display: flex; align-items: center; gap: 8px; }
 .grow { flex: 1; min-width: 0; }
 .ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Exercise names wrap instead of cutting off, so similar names (e.g. "Cable Row (Wide)" vs "Cable Row (Close)") stay tellable apart */
+.wrapname { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 
 /* surfaces */
 .card { border-radius: 16px; background: var(--card); border: 1px solid var(--line); padding: 12px 14px; }
