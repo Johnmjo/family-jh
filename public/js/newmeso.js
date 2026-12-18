@@ -118,7 +118,7 @@ export async function build() {
         ${d.slots.map((s, si) => { const e = s.exercise_id ? byId.get(s.exercise_id) : null; return `<div class="row" style="padding:6px 0;border-top:1px solid var(--line);margin-top:6px">
           <div class="stripe" style="background:${mColor(s.muscle)};height:34px"></div>
           <button class="grow" data-pick="${di}:${si}" style="background:none;border:0;text-align:left;padding:0;min-width:0"><div class="tag" style="color:${mColor(s.muscle)}">${esc(s.muscle)} · ${PRIORITY[B.priorities[s.muscle] || 'grow']}</div>
-            <div style="font-weight:700" class="ell">${e ? esc(e.name) : '<span style="color:var(--amber)">Pick an exercise</span>'}</div>
+            <div style="font-weight:700" class="wrapname">${e ? esc(e.name) : '<span style="color:var(--amber)">Pick an exercise</span>'}</div>
             <div class="sub" data-sug="${di}:${si}">${s.start && s.start.reps ? `Start ${s.start.weight != null ? `${fmtW(s.start.weight)} × ` : ''}${s.start.reps} · ${esc(s.start.label)}` : ''}</div></button>
           <div class="row" style="gap:2px"><button class="icon-btn" data-sets="${di}:${si}:-1" aria-label="Fewer sets">−</button><div style="width:30px;text-align:center;font-weight:800">${s.sets || 2}<div class="sub" style="font-size:9px">SETS</div></div><button class="icon-btn" data-sets="${di}:${si}:1" aria-label="More sets">+</button></div>
           <button class="icon-btn" data-smenu="${di}:${si}" aria-label="Slot menu">${icon('more', 16)}</button></div>`; }).join('')}

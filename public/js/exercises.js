@@ -13,7 +13,7 @@ function filterList(all, f, prefer) {
     && (!f.done || e.done) && (!f.custom || e.custom) && (!pref || pref.has(e.equipment) || f.equipment));
 }
 const row = (e) => `<button class="list-item" data-ex="${e.id}" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left">
-  <div class="stripe" style="background:${mColor(e.muscle)}"></div><div class="grow"><div style="font-weight:700" class="ell">${esc(e.name)}</div>
+  <div class="stripe" style="background:${mColor(e.muscle)}"></div><div class="grow"><div style="font-weight:700" class="wrapname">${esc(e.name)}</div>
   <div class="sub">${esc(e.muscle)} · ${esc(e.equipment)}${e.custom ? ' · yours' : ''}${e.done ? ' · done before' : ''}</div></div>${icon('right', 16)}</button>`;
 function filters(f) {
   return `<input class="input" id="fq" placeholder="Search exercises" value="${esc(f.q)}" autocomplete="off">

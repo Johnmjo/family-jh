@@ -96,7 +96,7 @@ function draw() {
   const el = app();
   if (!W.unlocked) {
     el.innerHTML = `${header()}<div class="card"><div class="h2">Not unlocked yet</div><p class="muted" style="margin:6px 0 0">Workouts go in order. This one opens after you finish or skip the ones before it.</p></div>
-      ${W.exercises.length ? `<div class="section">Planned</div>${W.exercises.map((x) => `<div class="ex"><div class="ex-head"><div class="stripe" style="background:${mColor(x.muscle)}"></div><div class="grow"><div class="ex-name ell">${esc(x.exercise.name)}</div><div class="ex-meta"><span class="tag" style="color:${mColor(x.muscle)}">${esc(x.muscle)}</span> · ${esc(x.exercise.equipment)}</div></div></div></div>`).join('')}<p class="sub">Sets and weights fill in from the week before, once it's done.</p>` : ''}
+      ${W.exercises.length ? `<div class="section">Planned</div>${W.exercises.map((x) => `<div class="ex"><div class="ex-head"><div class="stripe" style="background:${mColor(x.muscle)}"></div><div class="grow"><div class="ex-name wrapname">${esc(x.exercise.name)}</div><div class="ex-meta"><span class="tag" style="color:${mColor(x.muscle)}">${esc(x.muscle)}</span> · ${esc(x.exercise.equipment)}</div></div></div></div>`).join('')}<p class="sub">Sets and weights fill in from the week before, once it's done.</p>` : ''}
       <a class="btn block" href="meso/${W.mesoId}" data-link>${icon('calendar')} Meso calendar</a>`;
     bindHeader();
     return;
@@ -147,7 +147,7 @@ function exCard(x, isOpen, idx) {
   const meta = `<span class="tag" style="color:${color}">${esc(x.muscle)} · ${esc(PRIORITY[x.priority] || '')}</span> · ${esc(x.exercise.equipment)}${x.bodyweight ? ` · BW ${fmtW(x.bodyweight)}` : ''}`;
   if (!isOpen) {
     return `<div class="ex" data-x="${x.id}"><button class="ex-head" data-toggle="${x.id}"><div class="stripe" style="background:${color}"></div>
-      <div class="grow"><div class="ex-name ell">${esc(x.exercise.name)}</div><div class="ex-meta">${meta}</div></div>
+      <div class="grow"><div class="ex-name wrapname">${esc(x.exercise.name)}</div><div class="ex-meta">${meta}</div></div>
       ${exTrend(x)}<div class="count ${exDone(x) ? 'done' : ''}">${workDone} / ${total}</div>${icon('down', 16)}</button></div>`;
   }
   const s0 = ctx.settings;
@@ -209,7 +209,7 @@ function exCard(x, isOpen, idx) {
   const notes = x.notes.map((nn) => `<div class="sub" style="margin:4px 0 0 30px;color:var(--amber)">Note: ${esc(nn.text)}</div>`).join('');
   return `<div class="ex open" data-x="${x.id}">
     <div class="ex-head"><div class="stripe" style="background:${color};height:30px"></div>
-      <button class="grow" data-toggle="${x.id}" style="border:0;background:none;text-align:left;padding:0;min-width:0"><div class="ex-name ell">${esc(x.exercise.name)}</div><div class="ex-meta">${meta}</div></button>
+      <button class="grow" data-toggle="${x.id}" style="border:0;background:none;text-align:left;padding:0;min-width:0"><div class="ex-name wrapname">${esc(x.exercise.name)}</div><div class="ex-meta">${meta}</div></button>
       ${exTrend(x)}<a class="icon-btn amber" href="exercise/${x.exercise.id}?tab=howto" data-link aria-label="How to">${icon('book', 17)}</a>
       <a class="icon-btn amber" href="exercise/${x.exercise.id}?tab=history" data-link aria-label="History">${icon('clock', 17)}</a>
       <button class="icon-btn" data-xmenu="${x.id}" aria-label="Exercise menu">${icon('more', 17)}</button></div>
@@ -511,7 +511,7 @@ function editSet(id, field = null) {
   };
   const one = field !== null;
   sheet(`<div class="eyebrow">${s.kind === 'warmup' ? `Warm-up · ${s.pct}%` : s.kind === 'attempt' ? '1RM attempt' : `Set ${x.sets.filter((q) => q.kind !== 'warmup' && q.kind !== 'attempt').indexOf(s) + 1}`}</div>
-    <div class="h2 ell">${esc(x.exercise.name)}</div>
+    <div class="h2 wrapname">${esc(x.exercise.name)}</div>
     <div class="sub" style="margin:2px 0 10px">${plan ? `Plan ${fmtW(plan.weight)} × ${plan.reps} · ` : ''}${rirText(W.rir)}${s.last ? ` · last ${s.last.weight != null ? `${fmtW(s.last.weight)} × ` : ''}${s.last.reps}` : ''}</div>
     ${noW && showR && !one ? `<div class="sub" style="margin-bottom:8px">Bodyweight${x.bodyweight ? ` (${fmtW(x.bodyweight)} ${units})` : ''}. Log your reps.</div>` : ''}
     ${showW ? `<div class="lab">${wLabel} (${units})</div>
