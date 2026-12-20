@@ -1438,5 +1438,6 @@ module.exports = {
   suggestFor, sessionsFor, createMeso, mesoList, mesoView, mesoSummary, mesoAction, copyPreview, currentMeso, nextWorkout,
   workoutView, updateSet, setAction, wexAction, addExerciseToWorkout, checkin, soreness, workoutAction, expectedMax, rampPreview,
   templateList, templateDetail, deleteTemplate, autofill, progress, addBodyweight, home, exportAll, deleteAll, generate, exercise,
+  mesoStrength, mesoStarts,
   FAMILIES: H.FAMILIES.map((f) => ({ id: f.id, label: f.label })),
 };
