@@ -181,7 +181,7 @@ function exCard(x, isOpen, idx) {
       + (s.trend ? `<span class="trend ${s.trend}" title="${trTitle[s.trend]}">${icon(s.trend === 'up' ? 'tUp' : s.trend === 'down' ? 'tDown' : 'tFlat', 14, 3)}</span>` : '');
     const wTxt = x.model.kind === 'none' ? 'BW' : w == null ? '<span class="muted">—</span>' : fmtW(w);
     const rTxt = s.kind === 'attempt' && s.done ? (s.result === 'made' ? 'Made' : 'Missed') : r == null ? `<span class="muted" style="font-size:13px">${W.isDeload ? '' : rirText(W.rir)}</span>` : r;
-    const last = s.last ? `${x.model.kind === 'none' ? '' : `${fmtW(s.last.weight)}×`}${s.last.reps}` : '';
+    const last = s.shown ? `${x.model.kind === 'none' ? '' : `${fmtW(s.shown.weight)}×`}${s.shown.reps}` : '';
     const logBtn = s.done ? `<button class="log done" data-undo="${s.id}" aria-label="Logged. Tap to undo">${icon('check', 16, 3)}</button>`
       : s.skipped ? `<button class="log skip" data-unskip="${s.id}">SKIP</button>`
         : s.kind === 'attempt' ? '<span></span>' : `<button class="log" data-log="${s.id}">LOG</button>`;
@@ -214,7 +214,7 @@ function exCard(x, isOpen, idx) {
       <a class="icon-btn amber" href="exercise/${x.exercise.id}?tab=history" data-link aria-label="History">${icon('clock', 17)}</a>
       <button class="icon-btn" data-xmenu="${x.id}" aria-label="Exercise menu">${icon('more', 17)}</button></div>
     ${strips.join('')}
-    <div class="set-hd"><div>SET</div><div>${x.model.kind === 'none' ? '' : x.model.bodyweight === 'assist' ? 'ASSIST' : x.model.bodyweight === 'plus' ? `+${units.toUpperCase()}` : units.toUpperCase()}</div><div>REPS</div><div>LAST</div><div></div><div></div></div>
+    <div class="set-hd"><div>SET</div><div>${x.model.kind === 'none' ? '' : x.model.bodyweight === 'assist' ? 'ASSIST' : x.model.bodyweight === 'plus' ? `+${units.toUpperCase()}` : units.toUpperCase()}</div><div>REPS</div><div title="${x.last_source === 'meso' ? 'Same week and day of your last meso' : 'The last time you did this exercise'}">${x.last_source === 'meso' ? 'LAST<br>MESO' : 'LAST'}</div><div></div><div></div></div>
     ${rows}${notes}</div>`;
 }
 
@@ -512,7 +512,7 @@ function editSet(id, field = null) {
   const one = field !== null;
   sheet(`<div class="eyebrow">${s.kind === 'warmup' ? `Warm-up · ${s.pct}%` : s.kind === 'attempt' ? '1RM attempt' : `Set ${x.sets.filter((q) => q.kind !== 'warmup' && q.kind !== 'attempt').indexOf(s) + 1}`}</div>
     <div class="h2 wrapname">${esc(x.exercise.name)}</div>
-    <div class="sub" style="margin:2px 0 10px">${plan ? `Plan ${fmtW(plan.weight)} × ${plan.reps} · ` : ''}${rirText(W.rir)}${s.last ? ` · last ${s.last.weight != null ? `${fmtW(s.last.weight)} × ` : ''}${s.last.reps}` : ''}</div>
+    <div class="sub" style="margin:2px 0 10px">${plan ? `Plan ${fmtW(plan.weight)} × ${plan.reps} · ` : ''}${rirText(W.rir)}${s.shown ? ` · ${x.last_source === 'meso' ? 'last meso' : 'last'} ${s.shown.weight != null ? `${fmtW(s.shown.weight)} × ` : ''}${s.shown.reps}` : ''}</div>
     ${noW && showR && !one ? `<div class="sub" style="margin-bottom:8px">Bodyweight${x.bodyweight ? ` (${fmtW(x.bodyweight)} ${units})` : ''}. Log your reps.</div>` : ''}
     ${showW ? `<div class="lab">${wLabel} (${units})</div>
     <div class="stepper" style="margin:4px 0 4px"><button data-w="-1" aria-label="Less weight">−</button><input id="ew" inputmode="decimal" value="${w == null ? '' : fmtW(w)}"><button data-w="1" aria-label="More weight">+</button></div>

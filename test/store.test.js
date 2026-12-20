@@ -227,12 +227,23 @@ test('trend compares with the same week and day of the previous meso, never earl
   const a = mk('Ham A');
   assert.equal(run(a, 0, 10).trend, null, 'nothing earlier to compare with');
   assert.equal(run(a, 1, 8).trend, null, 'day 1 of the same meso does not count');
+  // first meso: no earlier meso has it, so it falls back to the last time
+  const a1 = S.workoutView(U(), S.mesoView(U(), a).days[1].workouts[0].id).exercises[0];
+  assert.equal(a1.last_source, 'recent'); assert.deepEqual([a1.sets[0].shown.weight, a1.sets[0].shown.reps], [100, 10]);
   const b = mk('Ham B');
   const b0 = run(b, 0, 10);
   assert.equal(b0.trend, 'flat', 'vs A week 1 day 1 (100x10)');
   assert.equal(b0.on_target, true, 'hit the 10-rep target');
   const b1 = run(b, 1, 9);
   assert.equal(b1.trend, 'up', 'vs A week 1 day 2 (100x8), not B day 1 (100x10)');
+  // the LAST column (12/20): same week and day of the last meso by default, the arrows' baseline
+  assert.deepEqual([b1.shown.weight, b1.shown.reps], [100, 8], 'LAST shows A week 1 day 2');
+  assert.equal(S.workoutView(U(), S.mesoView(U(), b).days[1].workouts[0].id).exercises[0].last_source, 'meso');
+  // Settings: "Last time" shows the latest session instead (B day 1, 100x10)
+  S.updateSettings(U(), { lastColumn: 'recent' });
+  const r = S.workoutView(U(), S.mesoView(U(), b).days[1].workouts[0].id).exercises[0];
+  assert.equal(r.last_source, 'recent'); assert.deepEqual([r.sets[0].shown.weight, r.sets[0].shown.reps], [100, 10]);
+  S.updateSettings(U(), { lastColumn: 'meso' });
 });
 
 test('on-target check follows a changed weight', () => {
