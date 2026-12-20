@@ -84,10 +84,16 @@ test('history suggestions and copy meso', () => {
   const r = S.suggestFor(U(), inc, { rir: 2, reps: 10 });
   assert.equal(r.confidence, 'rough');
   const old = S.mesoList(U())[0];
+  const cp3 = S.copyPreview(U(), old.id, 3); // advanced: carry over from week 3
+  assert.equal(cp3.suggestedWeek, 3);
+  const slot3 = cp3.days[0].slots.find((s) => s.exercise === press.name);
+  assert.ok(slot3.start && slot3.start.weight === 105 && slot3.start.reps === 12, JSON.stringify(slot3.start));
+  // default: anchored to week 1 (100x12), peaked 105x13 at 0 RIR -> up one step
   const cp = S.copyPreview(U(), old.id);
-  assert.equal(cp.suggestedWeek, 3);
+  assert.equal(cp.anchor, true);
   const slot = cp.days[0].slots.find((s) => s.exercise === press.name);
-  assert.ok(slot.start && slot.start.weight === 105 && slot.start.reps === 12, JSON.stringify(slot.start));
+  assert.deepEqual([slot.start.badge, slot.start.weight, slot.start.reps], ['up', 102.5, 12], JSON.stringify(slot.start));
+  assert.match(slot.start.text, /Wk 1 last time 100×12, peaked 105×13/);
   const nid = S.createMeso(U(), { name: 'Copy', weeks: 4, days: cp.days, priorities: cp.priorities });
   assert.equal(S.currentMeso(U()).id, nid);
 });

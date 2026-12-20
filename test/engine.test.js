@@ -352,3 +352,41 @@ test('form: sloppy keeps a set cut for too much work', () => {
   assert.equal(E.feedbackMove({ priority: 'grow', pump: 'good', workload: 'right', missed: 2, form: 'sloppy' }).sets, -1);
   assert.equal(E.feedbackMove({ priority: 'grow', pump: 'low', workload: 'right', form: 'sloppy' }).sets, 0);
 });
+
+test('copy meso: 5-rep refit rounds to the nearest step (John 12/20)', () => {
+  // 195x5 at 0 RIR -> e1RM 227.5 -> 5 reps at 2 RIR = 184.5 -> 185 (was floored to 180)
+  assert.deepEqual(E.copyStart({ weight: 195, reps: 5 }, 0, 2, bar), { weight: 185, reps: 5 });
+});
+test('new meso week 1 anchor: decisions', () => {
+  const d = (o) => E.anchorDecision(o).move;
+  assert.equal(d({ dir: 'up' }), 'up');
+  assert.equal(d({ dir: 'flat' }), 'small');
+  assert.equal(d({ dir: 'down' }), 'hold');
+  assert.equal(d({ dir: 'flat', prevDir: 'down' }), 'stalled');
+  assert.equal(d({ dir: 'down', prevDir: 'flat' }), 'stalled');
+  assert.equal(d({ dir: 'up', prevDir: 'flat' }), 'up');
+  assert.equal(d({ dir: 'flat', prevDir: 'up' }), 'small');
+  assert.equal(d({ dir: 'up', form: 'some' }), 'small');
+  assert.equal(d({ dir: 'up', workload: 'pushed' }), 'up'); // workload only affects sets
+  assert.equal(d({ dir: 'up', workload: 'too_much' }), 'up');
+  assert.equal(d({ dir: 'up', form: 'sloppy' }), 'hold');
+  assert.equal(d({ dir: 'up', joint: 'moderate' }), 'hold');
+  assert.equal(E.anchorDecision({ dir: 'up', joint: 'moderate' }).swap, false);
+  assert.equal(E.anchorDecision({ dir: 'up', joint: 'moderate', jointPrev: 'severe' }).swap, true);
+  assert.equal(d({ dir: 'up', joint: 'severe' }), 'lighter');
+});
+test('new meso week 1 anchor: targets', () => {
+  const peak = E.e1rm(195, 6, 0); // 234
+  // up: 185x6 -> one weight step, same reps, if the peak supports it at 2 RIR (190x6@2 = 240.7 > 234: no)
+  assert.deepEqual(E.anchorTarget('up', { weight: 185, reps: 6 }, { peakE: peak, model: bar, rir: 2 }), { weight: 185, reps: 6, first: 7, step: 'small' });
+  const high = E.e1rm(205, 6, 0); // 246
+  assert.deepEqual(E.anchorTarget('up', { weight: 185, reps: 6 }, { peakE: high, model: bar, rir: 2 }), { weight: 190, reps: 6, step: 'A' });
+  assert.deepEqual(E.anchorTarget('small', { weight: 185, reps: 6 }, { model: bar }), { weight: 185, reps: 6, first: 7, step: 'small' });
+  // hold: the lower of week 1 and what the peak supports (195x5@0 = 227.5 -> 6 reps @2 = 179.6 -> 180)
+  assert.deepEqual(E.anchorTarget('hold', { weight: 185, reps: 6 }, { peakE: E.e1rm(195, 5, 0), model: bar, rir: 2 }), { weight: 180, reps: 6, step: 'hold' });
+  assert.deepEqual(E.anchorTarget('stalled', { weight: 185, reps: 6 }, { peakE: E.e1rm(195, 5, 0), model: bar, rir: 2 }), { weight: 185, reps: 6, step: 'stalled' });
+  const l = E.anchorTarget('lighter', { weight: 185, reps: 6 }, { model: bar });
+  assert.ok(l.weight < 185 && l.reps === 6);
+  // no load: reps only
+  assert.deepEqual(E.anchorTarget('up', { weight: null, reps: 10 }, { model: E.loadModel('Bodyweight only', LB) }), { weight: null, reps: 11, step: 'C' });
+});
