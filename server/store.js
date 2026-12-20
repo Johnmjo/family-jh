@@ -294,9 +294,13 @@ function addWex(user, workoutId, pos, e, muscle, sets, rir, start, restGoal) {
   const s = settingsOf(user);
   const model = E.loadModel(e.equipment, s);
   let sug = null; let weight = null; let reps = null;
+  let first = null; let flag = false;
   if (start && (start.weight != null || start.reps != null)) {
     weight = num(start.weight); reps = num(start.reps);
-    sug = { label: start.label || 'Carried over', text: start.text || '' };
+    sug = { label: str(start.label, 30) || 'Carried over', text: str(start.text, 400) || '' };
+    // the smallest increase: +1 rep on the first set only (new meso week 1 anchor)
+    if (reps != null && num(start.first) > reps && num(start.first) <= reps + 2) first = Math.round(num(start.first));
+    flag = start.jointSwap === true;
   } else {
     sug = suggestFor(user, e, { rir });
     if (sug && sug.confidence !== 'hint') { weight = sug.weight; reps = sug.reps; }
@@ -306,7 +310,8 @@ function addWex(user, workoutId, pos, e, muscle, sets, rir, start, restGoal) {
     .run(workoutId, pos, e.id, muscle, sets, restGoal || null, sug ? JSON.stringify(cleanSug(sug)) : null, null).lastInsertRowid);
   const range = weight != null ? E.targetRange(weight, model) : null;
   const ins = db.prepare('INSERT INTO sets(wex_id,pos,kind,target_weight,target_reps,range_low,range_high) VALUES(?,?,?,?,?,?,?)');
-  for (let i = 0; i < sets; i++) ins.run(xid, i, 'regular', weight, reps, range ? range[0] : null, range ? range[1] : null);
+  for (let i = 0; i < sets; i++) ins.run(xid, i, 'regular', weight, i === 0 && first ? first : reps, range ? range[0] : null, range ? range[1] : null);
+  if (flag) db.prepare("UPDATE wex SET joint_pain='flagged' WHERE id=?").run(xid);
   return xid;
 }
 const cleanSug = (g) => ({ label: g.label, text: g.text, confidence: g.confidence, weight: g.weight, reps: g.reps, from: g.from, stale: !!g.ageNote });
@@ -1075,45 +1080,136 @@ function templateFromMeso(user, id, week = 1) {
   return { days, priorities: J(m.priorities, {}) };
 }
 
-// Copy a meso: pick the source week; the new week 1 uses that week's weights, sets reset to the
-// starting count, reps stepped down a little.
+// ---------- new meso week 1 anchor (John's plan, OK'd 12/20) ----------
+// An exercise's best set in one week of a meso, across all its days: RIR-adjusted estimated max
+// (short or sloppy reps count as 0 RIR, sloppy sets a rep fewer), the worst form and joint answers,
+// and the worst workload answer for its muscle that week.
+const JRANK = { none: 0, low: 1, moderate: 2, severe: 3 };
+const WRANK = { easy: 0, right: 1, pushed: 2, too_much: 3 };
+function weekBest(user, m, week, exId, model, bw) {
+  const rirs = J(m.rirs, []);
+  const rir = Math.min(rirs[week - 1] ?? 2, 4);
+  const rows = db.prepare(`SELECT x.*, w.id wid FROM wex x JOIN workouts w ON w.id=x.workout_id
+    WHERE w.meso_id=? AND w.week=? AND x.exercise_id=? AND x.removed=0`).all(m.id, week, exId);
+  let best = null; let form = null; let joint = null; let workload = null; let any = false;
+  for (const x of rows) {
+    const sets = db.prepare(`SELECT * FROM sets WHERE wex_id=? AND done=1 AND skipped=0 AND kind IN ${WORKING} AND reps>0`).all(x.id).filter((t) => !E.isMyo(t));
+    if (!sets.length) continue;
+    any = true;
+    const r = E.formRir(rir, x.form_answer);
+    for (const t of sets) {
+      const reps = E.creditedReps(t.reps, x.form_answer);
+      const e = E.e1rm(E.effectiveLoad(t.weight, model, bw) || reps, reps, r);
+      if (e && (!best || e > best.e)) best = { e, weight: t.weight, reps: t.reps };
+    }
+    if (x.form_answer && (form == null || E.formRank(x.form_answer) > E.formRank(form))) form = x.form_answer;
+    const j = x.joint_answer || (x.joint_pain === 'painful' ? 'moderate' : null);
+    if (j && (joint == null || JRANK[j] > JRANK[joint])) joint = j;
+    const c = db.prepare('SELECT workload FROM checkins WHERE workout_id=? AND muscle=?').get(x.wid, x.muscle);
+    if (c && c.workload && (workload == null || WRANK[c.workload] > WRANK[workload])) workload = c.workload;
+  }
+  return any && best ? { ...best, form, joint, workload } : null;
+}
+// How an exercise went in one meso: week 1 vs the hardest week that has it (deload never counts).
+function mesoStrength(user, m, exId, model, bw) {
+  const hard = m.deload ? m.weeks - 1 : m.weeks;
+  const start = weekBest(user, m, 1, exId, model, bw);
+  if (!start) return null;
+  let peak = null; let peakWeek = null;
+  for (let k = hard; k >= 2 && !peak; k--) { peak = weekBest(user, m, k, exId, model, bw); if (peak) peakWeek = k; }
+  if (!peak) return null;
+  const dir = peak.e > start.e * 1.005 ? 'up' : peak.e < start.e * 0.995 ? 'down' : 'flat';
+  return { start, peak, peakWeek, dir };
+}
+// The meso before this one (by when it was started) that has the exercise in week 1 and a hard week.
+function previousStrength(user, m, exId, model, bw, starts) {
+  const mine = starts.get(m.id) ?? m.created_at;
+  const older = db.prepare('SELECT * FROM mesos WHERE user_id=? AND id<>?').all(user.id, m.id)
+    .filter((o) => (starts.get(o.id) ?? o.created_at) < mine)
+    .sort((a, b) => (starts.get(b.id) ?? b.created_at) - (starts.get(a.id) ?? a.created_at));
+  for (const o of older.slice(0, 12)) {
+    const has = db.prepare('SELECT 1 FROM wex x JOIN workouts w ON w.id=x.workout_id WHERE w.meso_id=? AND x.exercise_id=? LIMIT 1').get(o.id, exId);
+    if (!has) continue;
+    return mesoStrength(user, o, exId, model, bw); // the latest meso with it decides, even if it has no comparison
+  }
+  return null;
+}
+const sore = (j) => j === 'moderate' || j === 'severe';
+const BADGE = { up: 'Up', small: 'Small step', hold: 'Hold', stalled: 'Stalled', lighter: 'Lighter' };
+
+// Copy a meso. Default (no week): each exercise's week 1 is anchored to the last meso's week 1 and
+// moved by how the meso went (see anchorDecision). Advanced: pick a source week; the new week 1 uses
+// that week's best set, sets reset to the starting count, reps stepped down a little.
 function copyPreview(user, id, week) {
   const m = mesoOf(user, id);
   const s = settingsOf(user);
   const rirs = J(m.rirs, []);
   const hard = m.deload ? m.weeks - 1 : m.weeks;
   const suggestedWeek = (() => { for (let k = hard; k >= 1; k--) { const n = db.prepare("SELECT COUNT(*) n FROM workouts WHERE meso_id=? AND week=? AND status='done'").get(id, k).n; if (n) return k; } return 1; })();
-  const wk = Math.max(1, Math.min(m.weeks, Math.round(num(week) || suggestedWeek)));
+  const anchor = week == null || week === '' || week === 'auto';
+  const wk = anchor ? suggestedWeek : Math.max(1, Math.min(m.weeks, Math.round(num(week) || suggestedWeek)));
   const newRir = E.rirSchedule(m.weeks, !!m.deload)[0];
   const bw = latestBodyweight(user);
+  const starts = anchor ? mesoStarts(user) : null;
+  const memo = new Map(); // exercise id -> how it went (this meso and the one before)
   const days = db.prepare('SELECT * FROM meso_days WHERE meso_id=? ORDER BY pos').all(id).map((d) => {
     const w = db.prepare('SELECT * FROM workouts WHERE meso_id=? AND day_id=? AND week=?').get(id, d.id, wk);
     const w1 = db.prepare('SELECT * FROM workouts WHERE meso_id=? AND day_id=? AND week=1').get(id, d.id);
     const src = w && w.generated ? w : w1;
     const xs = src ? db.prepare('SELECT * FROM wex WHERE workout_id=? AND removed=0 ORDER BY pos').all(src.id) : [];
+    // low pump and "not enough" in the hardest week: that muscle starts with one extra set (once per day)
+    const wantMore = new Set(anchor && w ? db.prepare("SELECT muscle FROM checkins WHERE workout_id=? AND pump='low' AND workload='easy'").all(w.id).map((c) => c.muscle) : []);
     return {
       label: d.label, weekday: d.weekday,
       slots: xs.map((x) => {
         const exId = x.orig_exercise_id || x.exercise_id;
         const e = exercise(user, exId);
         const model = E.loadModel(e.equipment, s);
-        const sets = db.prepare(`SELECT * FROM sets WHERE wex_id=? AND done=1 AND kind IN ${WORKING} AND reps>0 ORDER BY pos`).all(x.id);
-        const top = sets.filter((q) => !E.isMyo(q)).reduce((a, b) => (!a || (E.e1rm(E.effectiveLoad(b.weight, model, bw) || 0, b.reps) || 0) > (E.e1rm(E.effectiveLoad(a.weight, model, bw) || 0, a.reps) || 0) ? b : a), null);
+        const fmt = (t) => (t.weight != null && model.kind !== 'none' ? `${Number(t.weight)}×${t.reps}` : `${t.reps} reps`);
+        let sets = x.start_sets;
         let start = null;
-        if (top && exId === x.exercise_id) {
-          const c = E.copyStart({ weight: top.weight, reps: top.reps }, Math.min(rirs[wk - 1] ?? 2, 4), newRir, model, bw);
-          start = { ...c, label: 'Carried over', text: `From week ${wk}: ${fmtSet(top, s.units, e)}. Eased back for ${newRir} RIR.` };
-        } else {
-          const g = suggestFor(user, e, { rir: newRir });
-          if (g && g.confidence !== 'hint') start = { weight: g.weight, reps: g.reps, label: g.label, text: g.text };
-          else if (g) start = { weight: null, reps: null, label: g.label, text: g.text };
+        if (anchor) {
+          if (!memo.has(exId)) {
+            const cur = mesoStrength(user, m, exId, model, bw);
+            memo.set(exId, cur ? { cur, prev: previousStrength(user, m, exId, model, bw, starts) } : null);
+          }
+          const h = memo.get(exId);
+          // this day's week 1 best set is the base
+          const w1x = h && w1 ? db.prepare('SELECT * FROM wex WHERE workout_id=? AND exercise_id=? AND removed=0 ORDER BY pos LIMIT 1').get(w1.id, exId) : null;
+          const base = w1x ? db.prepare(`SELECT weight, reps FROM sets WHERE wex_id=? AND done=1 AND skipped=0 AND kind IN ${WORKING} AND reps>0`).all(w1x.id)
+            .filter((t) => !E.isMyo(t))
+            .reduce((a, b) => (!a || (E.e1rm(E.effectiveLoad(b.weight, model, bw) || b.reps, b.reps) || 0) > (E.e1rm(E.effectiveLoad(a.weight, model, bw) || a.reps, a.reps) || 0) ? b : a), null) : null;
+          if (h && base) {
+            const { cur, prev } = h;
+            const dec = E.anchorDecision({ dir: cur.dir, prevDir: prev ? prev.dir : null, form: cur.peak.form, joint: cur.peak.joint, jointPrev: prev ? prev.peak.joint : null, workload: cur.peak.workload });
+            const t = E.anchorTarget(dec.move, base, { peakE: cur.peak.e, model, bodyweight: bw, rir: newRir, range: repRangeOf(e) });
+            if (dec.move === 'up' && t.step === 'small') { dec.move = 'small'; dec.why = 'stronger, but a full step is more than your peak supports'; }
+            const shown = t.first && t.first !== t.reps ? `${fmt({ weight: t.weight, reps: t.first })} on set 1, then ${t.reps}` : fmt(t);
+            const head = `Wk 1 last time ${fmt(base)}, peaked ${fmt(cur.peak)} in week ${cur.peakWeek}.`;
+            const verb = { up: 'Starting', small: 'Small step', hold: 'Holding at', stalled: 'Holding at', lighter: 'Starting lighter' }[dec.move];
+            start = { weight: t.weight, reps: t.reps, first: t.first || null, badge: dec.move, label: BADGE[dec.move], jointSwap: !!dec.swap && !!cur.peak.joint && sore(cur.peak.joint),
+              text: `${head} ${dec.why[0].toUpperCase()}${dec.why.slice(1)}. ${verb} ${shown}.` };
+          }
         }
+        if (!start) {
+          const ws = db.prepare(`SELECT * FROM sets WHERE wex_id=? AND done=1 AND kind IN ${WORKING} AND reps>0 ORDER BY pos`).all(x.id);
+          const top = ws.filter((q) => !E.isMyo(q)).reduce((a, b) => (!a || (E.e1rm(E.effectiveLoad(b.weight, model, bw) || 0, b.reps) || 0) > (E.e1rm(E.effectiveLoad(a.weight, model, bw) || 0, a.reps) || 0) ? b : a), null);
+          if (top && exId === x.exercise_id) {
+            const c = E.copyStart({ weight: top.weight, reps: top.reps }, Math.min(rirs[wk - 1] ?? 2, 4), newRir, model, bw);
+            start = { ...c, label: 'Carried over', text: `${anchor ? 'No week 1 to compare. ' : ''}From week ${wk}: ${fmtSet(top, s.units, e)}. Eased back for ${newRir} RIR.` };
+          } else {
+            const g = suggestFor(user, e, { rir: newRir });
+            if (g && g.confidence !== 'hint') start = { weight: g.weight, reps: g.reps, label: g.label, text: g.text };
+            else if (g) start = { weight: null, reps: null, label: g.label, text: g.text };
+          }
+        }
+        if (wantMore.has(x.muscle)) { wantMore.delete(x.muscle); sets += 1; if (start) start.text += ` +1 set: low pump and not enough work in week ${wk}.`; }
         const pinned = db.prepare("SELECT text FROM notes WHERE user_id=? AND scope='exercise' AND ref_id=? AND pinned=1").all(user.id, exId).map((n) => n.text);
-        return { exercise_id: exId, exercise: e.name, equipment: e.equipment, muscle: x.muscle, sets: x.start_sets, start, pinned };
+        return { exercise_id: exId, exercise: e.name, equipment: e.equipment, muscle: x.muscle, sets, start, pinned };
       }),
     };
   });
-  return { id: m.id, name: m.name, weeks: m.weeks, deload: !!m.deload, rirs, week: wk, suggestedWeek, priorities: J(m.priorities, {}), days, units: s.units };
+  return { id: m.id, name: m.name, weeks: m.weeks, deload: !!m.deload, rirs, week: anchor ? null : wk, anchor, suggestedWeek, priorities: J(m.priorities, {}), days, units: s.units };
 }
 
 // ---------- templates ----------

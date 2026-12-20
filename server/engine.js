@@ -549,14 +549,15 @@
     return { factor: 1, note: '' };
   }
   // Fit an estimated max to a target of reps at an RIR, as a loadable weight (rounded down, to start safe)
-  function fitWeight(max, reps, rir, model, bodyweight) {
+  // mode: 'floor' (never heavier than the estimate) or 'nearest' (John 12/20: a new meso's 184.5 is 185)
+  function fitWeight(max, reps, rir, model, bodyweight, mode = 'floor') {
     const eff = weightFor(max, reps, rir);
     if (eff == null) return null;
     if (model.kind === 'none') return null;
     const bw = Number(bodyweight) || 0;
-    if (model.bodyweight === 'plus') return eff - bw <= 0 ? 0 : roundLoad(eff - bw, model, 'floor');
-    if (model.bodyweight === 'assist') return bw ? roundLoad(Math.max(bw - eff, 0), model, 'ceil') : null;
-    return roundLoad(eff, model, 'floor');
+    if (model.bodyweight === 'plus') return eff - bw <= 0 ? 0 : roundLoad(eff - bw, model, mode);
+    if (model.bodyweight === 'assist') return bw ? roundLoad(Math.max(bw - eff, 0), model, mode === 'floor' ? 'ceil' : mode) : null;
+    return roundLoad(eff, model, mode);
   }
   function suggestFromHistory(sessions, { reps, rir = 2, now = Date.now(), model, bodyweight } = {}) {
     const hm = historyMax(sessions, model, bodyweight);
@@ -589,10 +590,57 @@
       const load = effectiveLoad(weight, model, bodyweight);
       const max = e1rm(load, top.reps, srcRir || 0);
       reps = 5;
-      const w = fitWeight(max, 5, newRir, model, bodyweight);
+      const w = fitWeight(max, 5, newRir, model, bodyweight, 'nearest');
       if (w != null) weight = w;
     }
     return { weight, reps };
+  }
+
+  // ---------- new meso week 1 anchor (John's plan, OK'd 12/20) ----------
+  // A new meso's week 1 starts from the last meso's week 1, moved by how that meso went: dir is the
+  // exercise's strength from week 1 to the hardest week (RIR-adjusted e1RM, 0.5% band): up|flat|down.
+  // prevDir is the same for the meso before. Hardest-week feedback only makes it more cautious.
+  const sore = (j) => j === 'moderate' || j === 'severe';
+  function anchorDecision({ dir, prevDir = null, form = null, joint = null, jointPrev = null, workload = null } = {}) {
+    if (joint === 'severe') return { move: 'lighter', swap: true, why: 'joint pain was a lot' };
+    if (joint === 'moderate') return { move: 'hold', swap: sore(jointPrev), why: sore(jointPrev) ? 'moderate joint pain two mesos running, consider a swap' : 'moderate joint pain' };
+    if (form === 'sloppy') return { move: 'hold', why: 'many reps short or sloppy in the hardest week' };
+    const noGain = (d) => d === 'flat' || d === 'down';
+    if (noGain(dir) && noGain(prevDir)) return { move: 'stalled', swap: true, why: 'no gain two mesos running, consider a swap' };
+    if (dir === 'up') {
+      if (form === 'some') return { move: 'small', why: 'stronger, but some reps short or slipping' };
+      if (workload === 'pushed' || workload === 'too_much') return { move: 'small', why: `stronger, but workload ${workload === 'pushed' ? 'pushed your limits' : 'was too much'}` };
+      return { move: 'up', why: 'got stronger' };
+    }
+    if (dir === 'flat') return { move: 'small', why: 'no gain last meso' };
+    return { move: 'hold', why: 'peak was below week 1' };
+  }
+  // The week 1 target from last meso's week 1 best set (base) and a move. peakE: the hardest week's
+  // RIR-adjusted estimated max (a ceiling for UP, and the down/hold limit). first: reps for set 1 when
+  // it differs from the rest (the smallest increase is +1 rep on one set).
+  function anchorTarget(move, base, { peakE = null, model, bodyweight = null, rir = 2, range = [5, 30] } = {}) {
+    if (!base || !(base.reps > 0)) return null;
+    const W = base.weight == null ? null : Number(base.weight);
+    const R = Number(base.reps);
+    const loaded = model && model.kind !== 'none' && W != null && W > 0 && model.bodyweight !== 'assist';
+    const small = { weight: W, reps: R, first: R + 1, step: 'small' };
+    const est = (t) => e1rm(effectiveLoad(t.weight, model, bodyweight) || t.reps, t.reps, rir);
+    const fits = (t) => !peakE || !loaded || est(t) <= peakE + 1e-6;
+    if (move === 'up') {
+      const m = loadMove({ weight: W, reps: R }, model, { size: 'normal', range, bodyweight });
+      if (m && fits(m)) return { weight: m.weight, reps: m.reps, step: m.move };
+      const c = { weight: W, reps: R + 1, step: 'C' };
+      if (fits(c)) return c;
+      return small;
+    }
+    if (move === 'small') return small;
+    if (move === 'lighter') { const b = applyMove('back', [{ weight: W, reps: R }], model, { range, bodyweight })[0]; return { weight: b.weight, reps: b.reps, step: 'lighter' }; }
+    // hold / stalled: last week 1, or lower if the hardest week only supports less at this effort
+    if (move === 'hold' && peakE && loaded) {
+      const fw = fitWeight(peakE, R, rir, model, bodyweight, 'nearest');
+      if (fw != null && fw < W) return { weight: fw, reps: R, step: 'hold' };
+    }
+    return { weight: W, reps: R, step: move };
   }
 
   // ---------- Test 1RM ramp ----------
@@ -643,6 +691,6 @@
     DEFAULT_SETTINGS, DEFAULT_RAMP, isMyo, loadModel, roundLoad, platesPerSide, platesText, e1rm, weightFor, effectiveLoad,
     rirSchedule, repsAt, nextTarget, deloadTarget, targetRange, setsDelta, applySetsDelta, trend, trendRatio, exerciseTrend, historyMax, ageFactor,
     fitWeight, suggestFromHistory, REP_RANGES, repRange, brzycki, repsToBeat, effortReps, weightForReps, stepUp, loadMove,
-    feedbackSetsDelta, feedbackMove, applyMove, strengthDirection, FORM_ANSWERS, formRank, creditedReps, formRir, formTie, suggestFromSimilar, copyStart, expected1RM, ramp, nextAttempt, restState, clock,
+    feedbackSetsDelta, feedbackMove, applyMove, strengthDirection, FORM_ANSWERS, formRank, creditedReps, formRir, formTie, suggestFromSimilar, copyStart, anchorDecision, anchorTarget, expected1RM, ramp, nextAttempt, restState, clock,
   };
 });

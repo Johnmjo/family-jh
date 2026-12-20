@@ -31,21 +31,29 @@ export async function start() {
 // ---------- copy ----------
 export async function copy(id) {
   if (!id) { const list = await api.get('mesos'); if (!list.length) return go('new/build'); id = list[0].id; }
-  let week = null; let day = 0; let p = await api.get(`mesos/${id}/copy`);
-  week = p.week;
-  const u = p.units;
+  // default: week 1 anchored to last meso's week 1 (week = null). Advanced: carry over from one week.
+  let week = null; let day = 0; let adv = false; let p = await api.get(`mesos/${id}/copy`);
+  const PILL = { up: ['green', 'UP'], small: ['amber', 'SMALL STEP'], hold: ['gray', 'HOLD'], stalled: ['red', 'STALLED'], lighter: ['red', 'LIGHTER'] };
+  const pill = (st) => {
+    if (!st) return '<span class="pill gray" style="font-size:10px">NEW</span>';
+    if (st.badge && PILL[st.badge]) return `<span class="pill ${PILL[st.badge][0]}" style="font-size:10px">${PILL[st.badge][1]}</span>`;
+    return `<span class="pill ${st.label === 'Rough guess' || st.label === 'Hint only' ? 'amber' : 'green'}" style="font-size:10px">${esc(st.label.toUpperCase())}</span>`;
+  };
+  const big = (st) => (st && st.reps ? `${st.weight != null ? `${fmtW(st.weight)} × ` : ''}${st.first && st.first !== st.reps ? `${st.first}, ${st.reps}` : st.reps}` : '—');
   const draw = () => {
     const d = p.days[day];
+    const picker = adv || week != null;
     app().innerHTML = `<div class="row" style="gap:6px"><i style="flex:1;height:5px;border-radius:3px;background:var(--b)"></i><i style="flex:1;height:5px;border-radius:3px;background:var(--b)"></i><i style="flex:1;height:5px;border-radius:3px;background:var(--line2)"></i></div>
       <div><div class="eyebrow">New meso · step 2 of 3</div><div class="h1">Copy “${esc(p.name)}”</div><div class="sub">${p.days.length} days a week · ${p.weeks} weeks${p.deload ? ' incl. deload' : ''}</div></div>
-      <div class="section">Start from which week?</div>
+      ${picker ? `<div class="section">Carry over from which week?</div>
       <div class="row" style="gap:6px">${Array.from({ length: p.weeks }, (_, i) => i + 1).map((w) => `<button class="btn grow" data-week="${w}" style="height:54px;flex-direction:column;gap:0;padding:0;${w === week ? 'background:var(--grad);color:var(--on-grad);border:0' : ''}"><span style="font-weight:800">${p.deload && w === p.weeks ? 'DL' : `Wk ${w}`}</span><span style="font-size:11px">${p.deload && w === p.weeks ? 'deload' : rirText(p.rirs[w - 1])}${w === p.suggestedWeek ? ' ★' : ''}</span></button>`).join('')}</div>
-      <p class="sub" style="margin:0">Weights carry over from week ${week}${week === p.suggestedWeek ? ' (your last hard week)' : ''}. Sets go back to the starting amount, and reps step down a little for the easier first week.</p>
+      <p class="sub" style="margin:0">${week != null ? `Weights carry over from week ${week}${week === p.suggestedWeek ? ' (your last hard week)' : ''}. Sets go back to the starting amount, and reps step down a little for the easier first week.` : 'Pick a week to carry its weights over instead.'} <button class="link-btn" id="auto" style="padding:0">Back to automatic</button></p>`
+      : `<p class="sub" style="margin:0">Week 1 starts from last meso’s week 1, moved up by how much stronger you got. <button class="link-btn" id="adv" style="padding:0">Advanced: carry over from a specific week</button></p>`}
       <div class="chips">${p.days.map((x, i) => `<button class="chip ${i === day ? 'on' : ''}" data-day="${i}">${esc(x.label)}</button>`).join('')}</div>
       <div class="section">Suggested week 1 weights · ${esc(d.label)}</div>
-      ${d.slots.map((s) => `<div class="card ${s.start && s.start.label !== 'Carried over' ? 'hot' : ''}" style="padding:10px 12px">
-        <div class="row" style="justify-content:space-between"><span class="tag" style="color:${mColor(s.muscle)}">${esc(s.muscle)}</span>${s.start ? `<span class="pill ${s.start.label === 'Rough guess' || s.start.label === 'Hint only' ? 'amber' : 'green'}" style="font-size:10px">${esc(s.start.label.toUpperCase())}</span>` : '<span class="pill gray" style="font-size:10px">NEW</span>'}</div>
-        <div class="row" style="align-items:flex-end;margin-top:2px"><div class="grow" style="font-weight:700;font-size:15px">${esc(s.exercise)}</div><div style="font-size:19px;font-weight:800;white-space:nowrap">${s.start && s.start.reps ? `${s.start.weight != null ? `${fmtW(s.start.weight)} × ` : ''}${s.start.reps}` : '—'}</div></div>
+      ${d.slots.map((s) => `<div class="card ${s.start && !s.start.badge && s.start.label !== 'Carried over' ? 'hot' : ''}" style="padding:10px 12px">
+        <div class="row" style="justify-content:space-between"><span class="tag" style="color:${mColor(s.muscle)}">${esc(s.muscle)}</span>${pill(s.start)}</div>
+        <div class="row" style="align-items:flex-end;margin-top:2px"><div class="grow wrapname" style="font-weight:700;font-size:15px">${esc(s.exercise)}</div><div style="font-size:19px;font-weight:800;white-space:nowrap">${big(s.start)}</div></div>
         <div class="sub">${s.start ? esc(s.start.text) : 'No history. Pick a weight that leaves 2 reps in the tank.'} · ${s.sets} sets</div>
         ${s.pinned.length ? `<div class="pinned">${esc(s.pinned.join(' · '))}</div>` : ''}</div>`).join('')}
       <div class="row" style="margin-top:4px"><a class="btn grow" href="new" data-link>Back</a><button class="btn primary" style="flex:2" id="next">Next: review days</button></div>`;
@@ -53,11 +61,13 @@ export async function copy(id) {
   draw();
   app().onclick = async (e) => {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.id === 'adv') { adv = true; draw(); }
+    if (t.id === 'auto') { adv = false; if (week != null) { week = null; p = await api.get(`mesos/${id}/copy`); } draw(); }
     if (t.dataset.week) { week = Number(t.dataset.week); p = await api.get(`mesos/${id}/copy?week=${week}`); draw(); }
     if (t.dataset.day) { day = Number(t.dataset.day); draw(); }
     if (t.id === 'next') {
       const nextName = p.name.replace(/(\d{1,2})-(\d{4})/, () => { const d = new Date(); return `${d.getMonth() + 1}-${d.getFullYear()}`; });
-      B = { name: nextName === p.name ? `${p.name} (next)` : nextName, weeks: p.weeks, deload: p.deload, priorities: p.priorities, source: { copiedFrom: p.id, week },
+      B = { name: nextName === p.name ? `${p.name} (next)` : nextName, weeks: p.weeks, deload: p.deload, priorities: p.priorities, source: week != null ? { copiedFrom: p.id, week } : { copiedFrom: p.id, anchor: true },
         days: p.days.map((d) => ({ label: d.label, weekday: d.weekday, slots: d.slots.map((s) => ({ muscle: s.muscle, exercise_id: s.exercise_id, exercise: s.exercise, equipment: s.equipment, sets: s.sets, start: s.start && s.start.reps ? s.start : null })) })) };
       save(); go('new/build');
     }
@@ -119,7 +129,7 @@ export async function build() {
           <div class="stripe" style="background:${mColor(s.muscle)};height:34px"></div>
           <button class="grow" data-pick="${di}:${si}" style="background:none;border:0;text-align:left;padding:0;min-width:0"><div class="tag" style="color:${mColor(s.muscle)}">${esc(s.muscle)} · ${PRIORITY[B.priorities[s.muscle] || 'grow']}</div>
             <div style="font-weight:700" class="wrapname">${e ? esc(e.name) : '<span style="color:var(--amber)">Pick an exercise</span>'}</div>
-            <div class="sub" data-sug="${di}:${si}">${s.start && s.start.reps ? `Start ${s.start.weight != null ? `${fmtW(s.start.weight)} × ` : ''}${s.start.reps} · ${esc(s.start.label)}` : ''}</div></button>
+            <div class="sub" data-sug="${di}:${si}">${s.start && s.start.reps ? `Start ${s.start.weight != null ? `${fmtW(s.start.weight)} × ` : ''}${s.start.first && s.start.first !== s.start.reps ? `${s.start.first}, ${s.start.reps}` : s.start.reps} · ${esc(s.start.label)}` : ''}</div></button>
           <div class="row" style="gap:2px"><button class="icon-btn" data-sets="${di}:${si}:-1" aria-label="Fewer sets">−</button><div style="width:30px;text-align:center;font-weight:800">${s.sets || 2}<div class="sub" style="font-size:9px">SETS</div></div><button class="icon-btn" data-sets="${di}:${si}:1" aria-label="More sets">+</button></div>
           <button class="icon-btn" data-smenu="${di}:${si}" aria-label="Slot menu">${icon('more', 16)}</button></div>`; }).join('')}
         <button class="btn small block" style="margin-top:8px" data-addmuscle="${di}">${icon('plus')} Add a muscle group</button></div>`).join('')}
