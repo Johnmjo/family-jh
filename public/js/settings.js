@@ -47,6 +47,12 @@ export async function settings() {
     : 'Classic: the RP rules learned from your history. About 2.5% more weight, or +1 rep when the step is too big; sets from pump and workload.'}
       Switching rebuilds upcoming workouts you haven't started. Logged sets never change, and you can switch back any time.</p></div>
 
+    <div class="section">Last column in workouts</div>
+    <div class="card"><div class="seg" id="lastcol"><button data-v="meso" class="${s.lastColumn !== 'recent' ? 'on' : ''}">Same week, last meso</button><button data-v="recent" class="${s.lastColumn === 'recent' ? 'on' : ''}">Last time</button></div>
+      <p class="sub">${s.lastColumn !== 'recent'
+    ? 'Shows what you did on the same day and week of your previous meso, at the same effort target. The same sets the progress arrows compare with. Exercises your last meso didn’t have show the last time instead.'
+    : 'Shows the last time you did the exercise: the same day last week, else your latest session.'}</p></div>
+
     <div class="section">Training</div>
     <div class="card">${tog('suggestions', 'Suggest starting weights from my history')}${tog('roughGuesses', 'Also show rough guesses from similar exercises')}
       ${tog('autoMatch', 'Auto-match weight changes', 'Change one set and the later sets at the same weight follow')}
@@ -66,6 +72,7 @@ export async function settings() {
   const put = async (body, msg = 'Saved') => { try { const r = await api.put('settings', body); ctx.settings = r.settings; document.documentElement.dataset.theme = r.settings.theme; toast(msg); return r.settings; } catch (e) { toast(e.message); return null; } };
   $('#name').onchange = (e) => put({ name: e.target.value });
   $('#theme').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b) { await put({ theme: b.dataset.v }); settings(); } };
+  $('#lastcol').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== (s.lastColumn || 'meso')) { await put({ lastColumn: b.dataset.v }); settings(); } };
   $('#progression').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== (s.progression || 'feedback')) { await put({ progression: b.dataset.v }, b.dataset.v === 'feedback' ? 'Feedback rules on' : 'Classic rules on'); settings(); } };
   $('#units').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== u) { await put({ units: b.dataset.v }, `Switched to ${b.dataset.v}`); settings(); } };
   $$('[data-n]').forEach((i) => i.onchange = () => put({ [i.dataset.n]: Number(i.value) }));

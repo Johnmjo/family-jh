@@ -22,7 +22,7 @@ function defaultSettings(units = 'lb') {
   return {
     ...E.DEFAULT_SETTINGS[units], theme: 'dark', autoMatch: true, preferredEquipment: EQUIPMENT.slice(), filterPreferred: true,
     restCompound: 180, restIsolation: 120, chime: true, ramp: E.DEFAULT_RAMP.map((r) => ({ ...r })), suggestions: true, roughGuesses: true,
-    setCap: 8, startSets: 2, progression: 'feedback',
+    setCap: 8, startSets: 2, progression: 'feedback', lastColumn: 'meso',
   };
 }
 function settingsOf(user) { const s = J(user.settings, {}); return { ...defaultSettings(s.units === 'kg' ? 'kg' : 'lb'), ...s }; }
@@ -36,6 +36,8 @@ function updateSettings(user, body) {
   for (const k of ['autoMatch', 'chime', 'suggestions', 'roughGuesses', 'filterPreferred']) if (b[k] !== undefined) next[k] = !!b[k];
   if (b.theme) next.theme = b.theme === 'light' ? 'light' : 'dark';
   if (b.progression !== undefined) next.progression = b.progression === 'classic' ? 'classic' : 'feedback';
+  // the LAST column in a workout: same week and day of your previous meso (John 12/20), or your latest session
+  if (b.lastColumn !== undefined) next.lastColumn = b.lastColumn === 'recent' ? 'recent' : 'meso';
   if (Array.isArray(b.plates)) {
     const p = b.plates.map(num).filter((x) => x > 0 && x <= 100);
     if (!p.length) throw new Bad('Add at least one plate size');
@@ -574,6 +576,8 @@ function workoutView(user, id) {
       if (!last.length) { const ss = sessionsFor(user, x.exercise_id, { beforeWorkout: w.id, limit: 1 }); if (ss[0]) last = ss[0].sets; }
       // trend arrows compare with the same week and day of your previous meso
       const trendSets = trendBaseline(user, m, w, x.exercise_id, starts);
+      // what the LAST column shows (Settings > Workout): the arrows' baseline, or last time (fills in when no meso has it)
+      const byMeso = s.lastColumn !== 'recent' && trendSets.length > 0;
       let wi = 0; const pairs = [];
       const out = sets.map((t) => {
         const isWork = ['regular', 'myo', 'myomatch'].includes(t.kind);
@@ -588,7 +592,7 @@ function workoutView(user, id) {
           adj = E.effortReps({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn });
         }
         return {
-          ...t, reps: adj != null && echo ? null : t.reps, last: l, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
+          ...t, reps: adj != null && echo ? null : t.reps, last: l, shown: isWork ? (byMeso ? tb || null : l) : null, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
           trend: t.done && tb && isWork ? E.trend(tb, { weight: t.weight, reps: t.reps, form: curForm }, model, bw) : null,
           on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn }) : null,
           plates: model.kind === 'plates' && (t.weight ?? t.target_weight) != null ? E.platesPerSide(t.weight ?? t.target_weight, model) : null,
@@ -603,6 +607,7 @@ function workoutView(user, id) {
         bodyweight: model.bodyweight ? bw : null,
         trend: E.exerciseTrend(pairs, model, bw),
         rep_range: fbOn ? repRangeOf(e) : null,
+        last_source: byMeso ? 'meso' : 'recent',
       };
     });
   } else {
