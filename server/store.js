@@ -1223,7 +1223,7 @@ function copyPreview(user, id, week) {
             else if (g) start = { weight: null, reps: null, label: g.label, text: g.text };
           }
         }
-        if (wantMore.has(x.muscle)) { wantMore.delete(x.muscle); sets += 1; if (start) start.text += ` +1 set: low pump and not enough work in week ${wk}.`; }
+        if (wantMore.has(x.muscle) && sets < 6) { wantMore.delete(x.muscle); sets += 1; if (start) start.text += ` +1 set: low pump and not enough work in week ${wk}.`; }
         const pinned = db.prepare("SELECT text FROM notes WHERE user_id=? AND scope='exercise' AND ref_id=? AND pinned=1").all(user.id, exId).map((n) => n.text);
         return { exercise_id: exId, exercise: e.name, equipment: e.equipment, muscle: x.muscle, sets, start, pinned };
       }),
