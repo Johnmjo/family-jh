@@ -17,7 +17,7 @@ for (const m of mesos) {
     const a = S.anchorDirection(user, m, id, model, null, starts);
     if (!a) continue;
     cnt.n++; inc(cnt.dir, a.dir);
-    inc(cnt.move, E.anchorDecision({ dir: a.dir, prevDir: a.prevDir, form: a.peak.form, joint: a.peak.joint, workload: a.peak.workload }).move);
+    inc(cnt.move, E.anchorDecision({ dir: a.dir, prevDir: a.prevDir, form: a.peak.form, joint: a.peak.joint }).move);
   }
 }
 console.log(JSON.stringify(cnt));

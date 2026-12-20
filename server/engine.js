@@ -601,7 +601,8 @@
   // exercise's strength from week 1 to the hardest week (RIR-adjusted e1RM, 0.5% band): up|flat|down.
   // prevDir is the same for the meso before. Hardest-week feedback only makes it more cautious.
   const sore = (j) => j === 'moderate' || j === 'severe';
-  function anchorDecision({ dir, prevDir = null, form = null, joint = null, jointPrev = null, workload = null } = {}) {
+  // Workload answers are about the number of sets, so they never change week 1 weight or reps (John 12/20).
+  function anchorDecision({ dir, prevDir = null, form = null, joint = null, jointPrev = null } = {}) {
     if (joint === 'severe') return { move: 'lighter', swap: true, why: 'joint pain was a lot' };
     if (joint === 'moderate') return { move: 'hold', swap: sore(jointPrev), why: sore(jointPrev) ? 'moderate joint pain two mesos running, consider a swap' : 'moderate joint pain' };
     if (form === 'sloppy') return { move: 'hold', why: 'many reps short or sloppy in the hardest week' };
@@ -609,7 +610,6 @@
     if (noGain(dir) && noGain(prevDir)) return { move: 'stalled', swap: true, why: 'no gain two mesos running, consider a swap' };
     if (dir === 'up') {
       if (form === 'some') return { move: 'small', why: 'stronger, but some reps short or slipping' };
-      if (workload === 'pushed' || workload === 'too_much') return { move: 'small', why: `stronger, but workload ${workload === 'pushed' ? 'pushed your limits' : 'was too much'}` };
       return { move: 'up', why: 'stronger last meso' };
     }
     if (dir === 'flat') return { move: 'small', why: 'no gain last meso' };

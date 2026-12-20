@@ -1200,7 +1200,7 @@ function copyPreview(user, id, week) {
             .reduce((a, b) => (!a || (E.e1rm(E.effectiveLoad(b.weight, model, bw) || b.reps, b.reps) || 0) > (E.e1rm(E.effectiveLoad(a.weight, model, bw) || a.reps, a.reps) || 0) ? b : a), null) : null;
           if (h && base) {
             const { cur, prev } = h;
-            const dec = E.anchorDecision({ dir: cur.dir, prevDir: cur.prevDir, form: cur.peak.form, joint: cur.peak.joint, jointPrev: prev ? prev.peak.joint : null, workload: cur.peak.workload });
+            const dec = E.anchorDecision({ dir: cur.dir, prevDir: cur.prevDir, form: cur.peak.form, joint: cur.peak.joint, jointPrev: prev ? prev.peak.joint : null });
             // ceiling: week 1 is never more than the peak's actual numbers (estimated max, as done)
             const t = E.anchorTarget(dec.move, base, { peakE: cur.peak.e0, model, bodyweight: bw, rir: 0, range: repRangeOf(e) });
             if (dec.move === 'up' && t.step === 'small') { dec.move = 'small'; dec.why = 'stronger, but a full step is more than your peak'; }
