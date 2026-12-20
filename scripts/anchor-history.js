@@ -1,10 +1,10 @@
 'use strict';
 // Read-only: how often each "did it progress" signal says up/flat/down across a user's mesos.
-// DATA_DIR=/tmp/copy node scripts/anchor-history.js <userId>
+// DATA_DIR=/tmp/copy node scripts/anchor-history.js <mesoId> (that meso's owner)
 const { db } = require('../server/db');
 const S = require('../server/store');
 const E = require('../server/engine');
-const user = db.prepare('SELECT * FROM users WHERE id=?').get(Number(process.argv[2]));
+const user = db.prepare('SELECT u.* FROM users u JOIN mesos m ON m.user_id=u.id WHERE m.id=?').get(Number(process.argv[2]));
 const s = S.settingsOf(user);
 const starts = S.mesoStarts(user);
 const mesos = db.prepare('SELECT * FROM mesos WHERE user_id=?').all(user.id).sort((a, b) => (starts.get(a.id) ?? a.created_at) - (starts.get(b.id) ?? b.created_at));
