@@ -610,10 +610,10 @@
     if (dir === 'up') {
       if (form === 'some') return { move: 'small', why: 'stronger, but some reps short or slipping' };
       if (workload === 'pushed' || workload === 'too_much') return { move: 'small', why: `stronger, but workload ${workload === 'pushed' ? 'pushed your limits' : 'was too much'}` };
-      return { move: 'up', why: 'got stronger' };
+      return { move: 'up', why: 'stronger last meso' };
     }
     if (dir === 'flat') return { move: 'small', why: 'no gain last meso' };
-    return { move: 'hold', why: 'peak was below week 1' };
+    return { move: 'hold', why: 'weaker last meso' };
   }
   // The week 1 target from last meso's week 1 best set (base) and a move. peakE: the hardest week's
   // RIR-adjusted estimated max (a ceiling for UP, and the down/hold limit). first: reps for set 1 when

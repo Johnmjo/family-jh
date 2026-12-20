@@ -365,6 +365,7 @@ test('new meso week 1 anchor: decisions', () => {
   assert.equal(d({ dir: 'flat', prevDir: 'down' }), 'stalled');
   assert.equal(d({ dir: 'down', prevDir: 'flat' }), 'stalled');
   assert.equal(d({ dir: 'up', prevDir: 'flat' }), 'up');
+  assert.equal(d({ dir: 'flat', prevDir: 'up' }), 'small');
   assert.equal(d({ dir: 'up', form: 'some' }), 'small');
   assert.equal(d({ dir: 'up', workload: 'pushed' }), 'small');
   assert.equal(d({ dir: 'up', workload: 'too_much' }), 'small');
