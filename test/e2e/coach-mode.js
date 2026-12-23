@@ -8,7 +8,7 @@ const OUT = process.argv[2] || null; const URL0 = 'http://localhost:8086/jh/';
   const b = await chromium.launch();
   const open = async (email) => {
     const c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2, extraHTTPHeaders: { 'X-Dev-User': email } });
-    const p = await c.newPage(); p.on('pageerror', (e) => { console.log('PAGEERR', e.message); process.exitCode = 1; }); return p;
+    const p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => { console.log('PAGEERR', e.message); process.exitCode = 1; }); return p;
   };
   const shot = (p, n) => (OUT ? p.screenshot({ path: `${OUT}/${n}.png` }) : null);
   const k = await open('kacey@example.com'); const j = await open('john@example.com');

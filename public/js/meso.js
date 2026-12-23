@@ -90,7 +90,7 @@ export async function mesos() {
     ${list.length ? list.map((m) => `<div class="tile ${m.current ? 'primary' : ''}"><a class="grow" href="meso/${m.id}" data-link style="color:inherit"><div style="font-weight:800;font-size:16px" class="ell">${esc(m.name)}</div>
       <div class="sub">${m.weeks} weeks · ${m.days} days a week · ${m.done}/${m.total} done</div></a>
       ${m.current ? '<span class="pill amber">Current</span>' : m.status === 'finished' ? `<span class="pill green">${fmtDate(m.finished_at)}</span>` : ''}
-      <button class="icon-btn" data-menu="${m.id}" aria-label="Meso menu">${icon('more', 18)}</button></div>`).join('') : '<div class="empty">No mesos yet.${coach ? '' : ' Start one from the New tab.'}</div>'}`;
+      <button class="icon-btn" data-menu="${m.id}" aria-label="Meso menu">${icon('more', 18)}</button></div>`).join('') : `<div class="empty">No mesos yet.${coach ? '' : ' Start one from the New tab.'}</div>`}`;
   app().onclick = (e) => { const b = e.target.closest('[data-menu]'); if (!b) return; const m = list.find((x) => x.id === Number(b.dataset.menu)); mesoMenu({ ...m }, mesos); };
 }
 
