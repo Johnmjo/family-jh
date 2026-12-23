@@ -6,6 +6,7 @@ const { db } = require('./db');
 const auth = require('./auth');
 const store = require('./store');
 const rpimport = require('./rpimport');
+const coach = require('./coach');
 
 const PORT = Number(process.env.PORT || 8086);
 const HUB_URL = process.env.HUB_URL ?? 'https://johnjonesfam.com/';
@@ -52,6 +53,7 @@ r.use('/api', (req, res, next) => {
 const smallJson = express.json({ limit: '5mb' });
 const bigJson = express.json({ limit: '60mb' }); // RP history imports
 r.use((req, res, next) => (req.path.startsWith('/api/import/') ? bigJson : smallJson)(req, res, next));
+r.use('/api', coach.coachMode);
 
 const INDEX = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replaceAll('__V__', `v/${ASSET_VER}/`);
 const page = (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(INDEX.replace('__BASE__', `${req.baseUrl}/`).replace('__HUB__', HUB_URL));
@@ -81,7 +83,7 @@ const wrap = (fn) => (req, res) => {
 };
 const me = (req) => db.prepare('SELECT * FROM users WHERE id=?').get(req.member.id);
 
-r.get('/api/home', wrap((req) => ({ ...store.home(me(req)), hubUrl: HUB_URL, muscles: store.MUSCLES, equipment: store.EQUIPMENT, families: store.FAMILIES })));
+r.get('/api/home', wrap((req) => ({ ...store.home(me(req)), coach: coach.coachInfo(req.member), hubUrl: HUB_URL, muscles: store.MUSCLES, equipment: store.EQUIPMENT, families: store.FAMILIES })));
 r.get('/api/settings', wrap((req) => store.settingsOf(me(req))));
 r.put('/api/settings', wrap((req) => ({ settings: store.updateSettings(me(req), req.body) })));
 

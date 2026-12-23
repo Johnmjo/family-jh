@@ -1,10 +1,12 @@
-import { api, icon, esc, toast, closeSheets, flush } from './ui.js';
+import { api, icon, esc, toast, closeSheets, flush, coach, setCoach, leaveCoach } from './ui.js';
 import { setTimer, setBack, setScreenWorkout } from './timer.js';
 
 // ---------- shared state ----------
-export const ctx = { home: null, settings: null, muscles: [], equipment: [], families: [], exercises: null };
+export const ctx = { home: null, shared: false, settings: null, muscles: [], equipment: [], families: [], exercises: null };
 export async function loadHome() {
   const h = await api.get('home');
+  if (coach) h.settings.chime = false; // their rest timer shows, but doesn't ring on your phone
+  ctx.shared = !!coach || h.coach.adminSees;
   ctx.home = h; ctx.settings = h.settings; ctx.muscles = h.muscles; ctx.equipment = h.equipment; ctx.families = h.families;
   document.documentElement.dataset.theme = h.settings.theme || 'dark';
   setTimer(h.timer, { chime: h.settings.chime });
@@ -64,13 +66,15 @@ export async function render({ restore = null } = {}) {
   closeSheets();
   setBack(null); setScreenWorkout(null);
   const p = path();
+  if (coach && /^(new|settings)(\/|$)/.test(p)) { go('', { replace: true }); return; } // theirs alone
   tabs(p);
-  document.getElementById('bar-actions').innerHTML = `<a class="bar-btn" href="meso" data-link aria-label="Meso calendar">${icon('calendar', 20)}</a><a class="bar-btn" href="settings" data-link aria-label="Profile and settings">${icon('user', 20)}</a>`;
+  document.getElementById('bar-actions').innerHTML = `<a class="bar-btn" href="meso" data-link aria-label="Meso calendar">${icon('calendar', 20)}</a>${coach ? '' : `<a class="bar-btn" href="settings" data-link aria-label="Profile and settings">${icon('user', 20)}</a>`}`;
   for (const [re, fn] of routes) {
     const m = p.match(re);
     if (m) {
       try { await fn(...m.slice(1)); } catch (e) {
         if (my !== renderSeq) return;
+        if (e.status === 404 && p) { go('', { replace: true }); return; } // deleted, or (Back after coach mode) someone else's
         console.error(e);
         document.getElementById('app').innerHTML = `<div class="card" style="margin-top:20px"><div class="h2">Couldn't load this</div><p class="muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">Try again</button></div>`;
       }
@@ -87,7 +91,7 @@ export async function render({ restore = null } = {}) {
 }
 function tabs(p) {
   const on = (k) => (k === 'today' ? p === '' || p.startsWith('workout') : k === 'meso' ? p.startsWith('meso') || p.startsWith('summary') : p.startsWith(k));
-  const t = [['today', '', 'dumbbell', 'Today'], ['meso', 'meso', 'calendar', 'Meso'], ['new', 'new', 'plus', 'New'], ['progress', 'progress', 'chart', 'Progress'], ['exercise', 'exercises', 'book', 'Exercises']];
+  const t = [['today', '', 'dumbbell', 'Today'], ['meso', 'meso', 'calendar', 'Meso'], ['new', 'new', 'plus', 'New'], ['progress', 'progress', 'chart', 'Progress'], ['exercise', 'exercises', 'book', 'Exercises']].filter(([k]) => !(coach && k === 'new'));
   document.getElementById('tabs').innerHTML = t.map(([k, href, ic, label]) => `<a href="${href || './'}" data-link class="${on(k) ? 'on' : ''}">${icon(ic, 22)}${label}</a>`).join('');
 }
 // in-app links
@@ -100,6 +104,18 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('popstate', (e) => render({ restore: e.state && e.state.scroll != null ? e.state.scroll : null }));
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+// coach mode: a bar in their color on every screen says whose training this is
+if (coach) {
+  document.body.classList.add('coaching');
+  const el = document.getElementById('coachbar');
+  el.style.setProperty('--coach', coach.color);
+  el.innerHTML = `${icon('user', 18, 2.4)}<span class="grow ell">Coaching <b>${esc(coach.name)}</b></span><button type="button">Exit</button>`;
+  el.querySelector('button').onclick = () => setCoach(null);
+  el.hidden = false;
+  // leaving for the family home page ends coach mode, so coming back opens your own training
+  document.querySelector('.family-bar__home').addEventListener('click', () => leaveCoach());
+}
 
 (async function boot() {
   try { await loadHome(); } catch (e) {

@@ -1,5 +1,5 @@
 // Meso overview (calendar grid + sets per week), the mesos list, priorities and the summary.
-import { api, esc, icon, toast, sheet, menu, confirmSheet, promptSheet, mColor, PRIORITY, WEEKDAY, fmtDate, rirText, $$ } from './ui.js';
+import { api, esc, icon, toast, sheet, menu, confirmSheet, promptSheet, mColor, PRIORITY, WEEKDAY, fmtDate, rirText, $$, coach } from './ui.js';
 import { ctx, go, loadHome, query } from './app.js';
 
 const app = () => document.getElementById('app');
@@ -55,14 +55,14 @@ export function mesoMenu(m, after = () => meso(m.id)) {
   menu(esc(m.name), [
     { label: 'Rename', icon: 'edit', run: async () => { const v = await promptSheet('Meso name', { value: m.name }); if (v && v.value) run({ action: 'rename', name: v.value }); } },
     { label: 'Muscle priorities', icon: 'list', run: () => prioritiesSheet(m.id, after) },
-    { label: 'Copy meso', sub: 'start the next one from this', icon: 'copy', run: () => go(`new/copy/${m.id}`) },
+    { label: 'Copy meso', own: true, sub: 'start the next one from this', icon: 'copy', run: () => go(`new/copy/${m.id}`) },
     { label: 'Summary', icon: 'chart', run: () => go(`summary/${m.id}`) },
-    { label: 'Save as template', icon: 'grid', run: async () => { const v = await promptSheet('Template name', { value: m.name }); if (v && v.value) run({ action: 'saveTemplate', name: v.value }, 'Saved to your templates'); } },
+    { label: 'Save as template', own: true, icon: 'grid', run: async () => { const v = await promptSheet('Template name', { value: m.name }); if (v && v.value) run({ action: 'saveTemplate', name: v.value }, 'Saved to your templates'); } },
     { label: 'Add a week', icon: 'plus', run: () => run({ action: 'addWeek' }, 'Week added') },
     { label: 'Remove a week', icon: 'trash', run: () => run({ action: 'removeWeek' }, 'Week removed') },
-    ...(!m.current ? [{ label: 'Make this the current meso', icon: 'check', run: () => run({ action: 'makeCurrent' }) }] : []),
-    ...(m.status !== 'finished' ? [{ label: 'End meso', icon: 'skip', danger: true, run: async () => { if (await confirmSheet('End this meso?', 'It moves to your finished mesos. You can still copy it.', { ok: 'End meso', danger: true })) run({ action: 'end' }); } }] : []),
-    { label: 'Delete meso', icon: 'trash', danger: true, run: async () => {
+    ...(!m.current ? [{ label: 'Make this the current meso', own: true, icon: 'check', run: () => run({ action: 'makeCurrent' }) }] : []),
+    ...(m.status !== 'finished' ? [{ label: 'End meso', own: true, icon: 'skip', danger: true, run: async () => { if (await confirmSheet('End this meso?', 'It moves to your finished mesos. You can still copy it.', { ok: 'End meso', danger: true })) run({ action: 'end' }); } }] : []),
+    { label: 'Delete meso', own: true, icon: 'trash', danger: true, run: async () => {
       const v = await confirmSheet('Delete this meso?', 'All its workouts and logged sets are deleted for good. Type delete to confirm.', { ok: 'Delete', danger: true, typeToConfirm: 'delete' });
       if (v) { try { await api.post(`mesos/${m.id}/action`, { action: 'delete', confirm: v }); toast('Meso deleted'); go('mesos'); } catch (e) { toast(e.message); } }
     } },
@@ -90,7 +90,7 @@ export async function mesos() {
     ${list.length ? list.map((m) => `<div class="tile ${m.current ? 'primary' : ''}"><a class="grow" href="meso/${m.id}" data-link style="color:inherit"><div style="font-weight:800;font-size:16px" class="ell">${esc(m.name)}</div>
       <div class="sub">${m.weeks} weeks · ${m.days} days a week · ${m.done}/${m.total} done</div></a>
       ${m.current ? '<span class="pill amber">Current</span>' : m.status === 'finished' ? `<span class="pill green">${fmtDate(m.finished_at)}</span>` : ''}
-      <button class="icon-btn" data-menu="${m.id}" aria-label="Meso menu">${icon('more', 18)}</button></div>`).join('') : '<div class="empty">No mesos yet. Start one from the New tab.</div>'}`;
+      <button class="icon-btn" data-menu="${m.id}" aria-label="Meso menu">${icon('more', 18)}</button></div>`).join('') : `<div class="empty">No mesos yet.${coach ? '' : ' Start one from the New tab.'}</div>`}`;
   app().onclick = (e) => { const b = e.target.closest('[data-menu]'); if (!b) return; const m = list.find((x) => x.id === Number(b.dataset.menu)); mesoMenu({ ...m }, mesos); };
 }
 

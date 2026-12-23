@@ -20,5 +20,6 @@
   <Config Name="Cloudflare Access AUD tag" Target="CF_ACCESS_AUD" Default="" Mode="" Description="Required. AUD tag of the wildcard (*) Access application, same as the other apps" Type="Variable" Display="always" Required="true" Mask="false"></Config>
   <Config Name="Hub URL" Target="HUB_URL" Default="https://johnjonesfam.com/" Mode="" Description="Where the home button goes. Leave empty to hide it." Type="Variable" Display="advanced" Required="false" Mask="false">https://johnjonesfam.com/</Config>
   <Config Name="Base path" Target="BASE_PATH" Default="/jh" Mode="" Description="Prefix the hub serves JH under (johnjonesfam.com/jh/). The app also answers at /." Type="Variable" Display="always" Required="false" Mask="false">/jh</Config>
+  <Config Name="Admin emails" Target="ADMIN_EMAILS" Default="" Mode="" Description="Comma-separated emails that can use coach mode to see and adjust everyone's training" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Allowed emails" Target="ALLOWED_EMAILS" Default="" Mode="" Description="Optional comma-separated emails or @domain allowed to use the app" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 </Container>

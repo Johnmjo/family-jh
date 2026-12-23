@@ -5,6 +5,17 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+// ---------- coach mode ----------
+// { id, name, color } of the person whose training is open, or null for your own. Kept only while the app
+// stays open, so reopening JH always starts on your own training.
+const COACH = 'jh-coach';
+export const coach = (() => { try { return JSON.parse(sessionStorage.getItem(COACH) || 'null'); } catch { return null; } })();
+export function leaveCoach() { try { sessionStorage.removeItem(COACH); } catch { /* ignore */ } }
+export function setCoach(person) {
+  try { if (person) sessionStorage.setItem(COACH, JSON.stringify(person)); else leaveCoach(); } catch { toast('This browser blocks coach mode storage'); return; }
+  location.href = document.baseURI; // a fresh start, so nothing from the other person's training is left on screen
+}
+
 // ---------- API ----------
 const OUTBOX = 'jh-outbox';
 const readBox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]'); } catch { return []; } };
@@ -12,14 +23,16 @@ const writeBox = (b) => { try { localStorage.setItem(OUTBOX, JSON.stringify(b));
 const opId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 export class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 
-async function send(method, url, body, id) {
+// person: whose training this is for (a change saved offline keeps the person it was made for)
+async function send(method, url, body, id, person = coach ? coach.id : null) {
   const res = await fetch(`api/${url}`, {
     method, credentials: 'same-origin',
-    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(id ? { 'X-Op-Id': id } : {}) },
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(id ? { 'X-Op-Id': id } : {}), ...(person ? { 'X-Coach-For': String(person) } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
+  if (res.status === 403 && data && data.code === 'coach_off' && coach && person === coach.id) setCoach(null); // no longer allowed
   if (!res.ok) throw new ApiError((data && data.error) || `Something went wrong (${res.status})`, res.status);
   return data;
 }
@@ -30,11 +43,11 @@ export const api = {
   del: (url) => send('DELETE', url, undefined, opId()),
   // Logging: if the phone has no signal, keep the change and send it later
   async queued(method, url, body) {
-    const id = opId();
-    if (readBox().length) { writeBox([...readBox(), { method, url, body, id }]); flush(); return { queued: true }; }
+    const id = opId(); const person = coach ? coach.id : null;
+    if (readBox().length) { writeBox([...readBox(), { method, url, body, id, person }]); flush(); return { queued: true }; }
     try { return await send(method, url, body, id); } catch (e) {
       if (e instanceof ApiError) throw e;
-      writeBox([...readBox(), { method, url, body, id }]);
+      writeBox([...readBox(), { method, url, body, id, person }]);
       return { queued: true };
     }
   },
@@ -47,7 +60,7 @@ export async function flush() {
     let box = readBox();
     while (box.length) {
       const op = box[0];
-      try { await send(op.method, op.url, op.body, op.id); } catch (e) {
+      try { await send(op.method, op.url, op.body, op.id, op.person ?? null); } catch (e) {
         if (!(e instanceof ApiError)) break; // still offline
         toast(`A saved change could not be applied: ${e.message}`);
       }
@@ -110,7 +123,9 @@ export const closeSheets = () => { for (const s of [...sheetStack]) s.close(true
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetStack.length) sheetStack[sheetStack.length - 1].close(); });
 // A menu sheet: items [{ label, sub, danger, group, run }]
 // An item can carry info: { title, html } to show an (i) button that explains it without picking it.
-export function menu(title, items) {
+// An item marked own is left out in coach mode.
+export function menu(title, all) {
+  const items = coach ? all.filter((it) => !it.own) : all;
   const html = `${title ? `<div class="h2" style="margin-bottom:4px">${title}</div>` : ''}<div class="menu">${items.map((it, i) => (it.group ? `<div class="group">${esc(it.group)}</div>` : `<div class="menu-row"><button data-i="${i}" class="${it.danger ? 'danger' : ''}">${it.icon ? icon(it.icon, 20) : ''}<span>${esc(it.label)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>${it.info ? `<button class="info-btn" data-info="${i}" aria-label="What is ${esc(it.label)}?">${icon('info', 20, 2.2)}</button>` : ''}</div>`)).join('')}</div>`;
   return sheet(html, {
     onMount: (el, close) => el.addEventListener('click', (e) => {
