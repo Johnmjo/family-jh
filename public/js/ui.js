@@ -10,8 +10,9 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 // stays open, so reopening JH always starts on your own training.
 const COACH = 'jh-coach';
 export const coach = (() => { try { return JSON.parse(sessionStorage.getItem(COACH) || 'null'); } catch { return null; } })();
+export function leaveCoach() { try { sessionStorage.removeItem(COACH); } catch { /* ignore */ } }
 export function setCoach(person) {
-  try { if (person) sessionStorage.setItem(COACH, JSON.stringify(person)); else sessionStorage.removeItem(COACH); } catch { toast('This browser blocks coach mode storage'); return; }
+  try { if (person) sessionStorage.setItem(COACH, JSON.stringify(person)); else leaveCoach(); } catch { toast('This browser blocks coach mode storage'); return; }
   location.href = document.baseURI; // a fresh start, so nothing from the other person's training is left on screen
 }
 

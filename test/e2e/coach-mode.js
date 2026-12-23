@@ -49,6 +49,11 @@ const OUT = process.argv[2] || null; const URL0 = 'http://localhost:8086/jh/';
     assert.equal(await j.isVisible('main a[href="new"]'), false); await shot(j, `coach-${p}`);
   }
   for (const p of ['settings', 'new']) { await j.goto(URL0 + p); await j.waitForSelector('.ex.open'); assert.match(j.url(), /workout/); }
+  // the family Home button ends coach mode; Back to a page of theirs lands on your own workout
+  const theirs = j.url();
+  await j.route('https://johnjonesfam.com/**', (r) => r.fulfill({ body: 'hub', contentType: 'text/html' }));
+  await j.click('.family-bar__home'); await j.waitForURL('https://johnjonesfam.com/'); await j.goto(theirs); await j.waitForSelector('.ex.open');
+  assert.equal(await j.isVisible('.coachbar'), false); assert.notEqual(j.url(), theirs);
   console.log('coach mode walk-through passed');
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

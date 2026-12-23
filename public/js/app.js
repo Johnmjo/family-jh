@@ -1,4 +1,4 @@
-import { api, icon, esc, toast, closeSheets, flush, coach, setCoach } from './ui.js';
+import { api, icon, esc, toast, closeSheets, flush, coach, setCoach, leaveCoach } from './ui.js';
 import { setTimer, setBack, setScreenWorkout } from './timer.js';
 
 // ---------- shared state ----------
@@ -74,6 +74,7 @@ export async function render({ restore = null } = {}) {
     if (m) {
       try { await fn(...m.slice(1)); } catch (e) {
         if (my !== renderSeq) return;
+        if (e.status === 404 && p) { go('', { replace: true }); return; } // deleted, or (Back after coach mode) someone else's
         console.error(e);
         document.getElementById('app').innerHTML = `<div class="card" style="margin-top:20px"><div class="h2">Couldn't load this</div><p class="muted">${esc(e.message)}</p><button class="btn primary" onclick="location.reload()">Try again</button></div>`;
       }
@@ -112,6 +113,8 @@ if (coach) {
   el.innerHTML = `${icon('user', 18, 2.4)}<span class="grow ell">Coaching <b>${esc(coach.name)}</b></span><button type="button">Exit</button>`;
   el.querySelector('button').onclick = () => setCoach(null);
   el.hidden = false;
+  // leaving for the family home page ends coach mode, so coming back opens your own training
+  document.querySelector('.family-bar__home').addEventListener('click', () => leaveCoach());
 }
 
 (async function boot() {

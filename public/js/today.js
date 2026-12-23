@@ -1,5 +1,5 @@
 // Today's workout, in the compact layout: unfinished exercises open by default, any card opens or closes on its own, the set timer on top.
-import { api, E, esc, icon, toast, celebrate, sheet, menu, confirmSheet, promptSheet, chime, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, rirHint, infoSheet, $, $$, ApiError, pending } from './ui.js';
+import { api, E, esc, icon, toast, celebrate, sheet, menu, confirmSheet, promptSheet, chime, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, rirHint, infoSheet, $, $$, ApiError, pending, coach } from './ui.js';
 import { ctx, go, loadHome, seq, path } from './app.js';
 import { setTimer, setScreenWorkout, timerWorkout } from './timer.js';
 
@@ -15,6 +15,7 @@ export async function today() {
     ${m ? `<div class="card hot"><div class="eyebrow">${m.status === 'finished' ? 'Meso complete' : 'Current meso'}</div><div class="h1">${esc(m.name)}</div>
       <p class="muted" style="margin:6px 0 12px">${m.done} workouts done, ${m.skipped} skipped. ${m.status === 'finished' ? 'Nice work. Your next meso can start from this one.' : ''}</p>
       <div class="row"><a class="btn grow" href="summary/${m.id}" data-link>Summary</a><a class="btn primary grow" href="new/copy/${m.id}" data-link>${icon('copy')} Start next meso</a></div></div>`
+    : coach ? `<div class="card hot"><div class="h1">No meso yet</div><p class="muted" style="margin:6px 0 0">${esc(coach.name)}'s workouts show here once ${esc(coach.name)} starts one.</p></div>`
     : `<div class="card hot"><div class="h1">Welcome to Jones Hypertrophy</div><p class="muted">Start your first meso: copy a past one, pick a template, or build your own.</p><a class="btn primary block" href="new" data-link>${icon('plus')} New meso</a></div>`}
     ${h.recentPRs.length ? `<div class="section">Recent PRs</div><div class="card">${h.recentPRs.map((p) => `<div class="list-item"><div class="grow"><div style="font-weight:700">${esc(p.name)}</div><div class="sub">${esc(p.type)} · ${fmtDate(p.at)}</div></div><div style="font-weight:800">${esc(p.text)}</div></div>`).join('')}</div>` : ''}
     ${h.last ? `<div class="section">Last workout</div><div class="card"><div style="font-weight:700">${esc(h.last.label)} · Week ${h.last.week}</div><div class="sub">${esc(h.last.name)} · ${fmtDate(h.last.finished_at)} · ${h.last.sets} sets</div></div>` : ''}`;
