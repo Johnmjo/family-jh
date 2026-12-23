@@ -1,6 +1,6 @@
 // Today's workout, in the compact layout: unfinished exercises open by default, any card opens or closes on its own, the set timer on top.
-import { api, E, esc, icon, toast, celebrate, sheet, menu, confirmSheet, promptSheet, chime, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, rirHint, infoSheet, $, $$, ApiError } from './ui.js';
-import { ctx, go, loadHome, seq } from './app.js';
+import { api, E, esc, icon, toast, celebrate, sheet, menu, confirmSheet, promptSheet, chime, mColor, PRIORITY, WEEKDAY, fmtW, fmtDate, rirText, rirHint, infoSheet, $, $$, ApiError, pending } from './ui.js';
+import { ctx, go, loadHome, seq, path } from './app.js';
 import { setTimer, setScreenWorkout, timerWorkout } from './timer.js';
 
 const app = () => document.getElementById('app');
@@ -34,21 +34,7 @@ export async function workout(id, { replaceRoute = false } = {}) {
     if (replaceRoute) history.replaceState(history.state, '', `workout/${id}`);
     setScreenWorkout(W.id);
     draw();
-    const n = ++loadN;
-    // once you start using the page (typing, tapping Log, a pop-up), your own action reloads it instead,
-    // so the quiet refresh never wipes a number you're typing or swaps the data under a save
-    const touched = () => { if (n === loadN) loadN++; };
-    const opts = { capture: true, once: true };
-    app().addEventListener('pointerdown', touched, opts); app().addEventListener('focusin', touched, opts); app().addEventListener('keydown', touched, opts);
-    const done = () => { app().removeEventListener('pointerdown', touched, opts); app().removeEventListener('focusin', touched, opts); app().removeEventListener('keydown', touched, opts); };
-    api.get(`workouts/${id}`).then((d) => {
-      done();
-      if (my !== seq() || n !== loadN || !W || W.id !== d.id || document.querySelector('.sheet')) return;
-      W = d; draw();
-    }).catch((e) => {
-      done();
-      if (my === seq() && n === loadN && e instanceof ApiError) toast(`Couldn't refresh this workout: ${e.message}`);
-    });
+    quietRefresh(true);
     return;
   }
   const n = ++loadN;
@@ -60,6 +46,34 @@ export async function workout(id, { replaceRoute = false } = {}) {
   setScreenWorkout(W.id);
   draw();
 }
+// Refreshes the workout on screen from the server without getting in the way.
+function quietRefresh(say = false) {
+  const my = seq(); const id = W.id;
+  const n = ++loadN;
+  // once you start using the page (typing, tapping Log, a pop-up), your own action reloads it instead,
+  // so the quiet refresh never wipes a number you're typing or swaps the data under a save
+  const touched = () => { if (n === loadN) loadN++; };
+  const opts = { capture: true, once: true };
+  app().addEventListener('pointerdown', touched, opts); app().addEventListener('focusin', touched, opts); app().addEventListener('keydown', touched, opts);
+  const done = () => { app().removeEventListener('pointerdown', touched, opts); app().removeEventListener('focusin', touched, opts); app().removeEventListener('keydown', touched, opts); };
+  api.get(`workouts/${id}`).then((d) => {
+    done();
+    if (my !== seq() || n !== loadN || !W || W.id !== d.id || document.querySelector('.sheet')) return;
+    if (JSON.stringify(d) !== JSON.stringify(W)) { W = d; draw(); }
+  }).catch((e) => {
+    done();
+    if (say && my === seq() && n === loadN && e instanceof ApiError) toast(`Couldn't refresh this workout: ${e.message}`);
+  });
+}
+// Coach and athlete can have the same workout open: pick up the other's changes when you come back to the
+// app and every 20 seconds, unless you're in the middle of something.
+function pickUpChanges() {
+  if (document.hidden || !ctx.shared || !W || !path().startsWith(`workout/${W.id}`) || pending()) return;
+  if (document.querySelector('.sheet, .saving') || app().contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
+  quietRefresh();
+}
+document.addEventListener('visibilitychange', pickUpChanges);
+setInterval(pickUpChanges, 20000);
 async function reload() { const n = ++loadN; const d = await api.get(`workouts/${W.id}`); if (n !== loadN || !W || W.id !== d.id) return; W = d; draw(); }
 // the rest timer (pinned above every screen) follows this workout while it's in progress
 function syncTimer() {
@@ -928,7 +942,7 @@ function workoutMenu() {
     { label: 'Meso notes', icon: 'note', run: () => go(`meso/${m}?notes=1`) },
     { label: 'Muscle priorities', icon: 'list', run: () => import('./meso.js').then((mm) => mm.prioritiesSheet(m, reload)) },
     { label: 'Summary', icon: 'chart', run: () => go(`summary/${m}`) },
-    { label: 'End meso', icon: 'skip', danger: true, run: async () => { if (await confirmSheet('End this meso?', 'You can still see it in your mesos list and copy it later.', { ok: 'End meso', danger: true })) { await api.post(`mesos/${m}/action`, { action: 'end' }); go(`summary/${m}`); } } },
+    { label: 'End meso', own: true, icon: 'skip', danger: true, run: async () => { if (await confirmSheet('End this meso?', 'You can still see it in your mesos list and copy it later.', { ok: 'End meso', danger: true })) { await api.post(`mesos/${m}/action`, { action: 'end' }); go(`summary/${m}`); } } },
     { group: 'Workout' },
     { label: 'New note', icon: 'note', run: async () => { const v = await promptSheet('Workout note', { multiline: true }); if (v && v.value) act(`workouts/${W.id}/action`, { action: 'note', text: v.value }); } },
     { label: 'Rename', sub: W.label, icon: 'edit', run: async () => {
@@ -939,7 +953,7 @@ function workoutMenu() {
     { label: 'Bodyweight', sub: W.bodyweight ? `${fmtW(W.bodyweight)} ${ctx.settings.units}` : '', icon: 'scale', run: async () => { const v = await promptSheet(`Bodyweight (${ctx.settings.units})`, { value: W.bodyweight ? fmtW(W.bodyweight) : '' }); if (v && v.value) act(`workouts/${W.id}/action`, { action: 'bodyweight', weight: Number(v.value) }); } },
     { label: allOpen() ? 'Collapse all exercises' : 'Expand all exercises', icon: 'list', run: () => { setAll(!allOpen()); draw(); } },
     ...(W.status !== 'pending' ? [{ label: 'Reopen workout', icon: 'edit', run: () => act(`workouts/${W.id}/action`, { action: 'reopen' }) }] : []),
-    { label: 'Reset workout', sub: 'clear everything logged', icon: 'trash', run: async () => { if (await confirmSheet('Reset this workout?', 'All logged sets and check-ins in it are cleared.', { ok: 'Reset', danger: true })) act(`workouts/${W.id}/action`, { action: 'reset' }); } },
+    { label: 'Reset workout', own: true, sub: 'clear everything logged', icon: 'trash', run: async () => { if (await confirmSheet('Reset this workout?', 'All logged sets and check-ins in it are cleared.', { ok: 'Reset', danger: true })) act(`workouts/${W.id}/action`, { action: 'reset' }); } },
     { label: 'Skip workout', icon: 'skip', danger: true, run: async () => {
       if (!(await confirmSheet('Skip this workout?', 'It counts as skipped and the next one unlocks.', { ok: 'Skip', danger: true }))) return;
       try { await api.post(`workouts/${W.id}/action`, { action: 'skip' }); const h = await loadHome(); go(h.next ? `workout/${h.next.id}` : `summary/${W.mesoId}`); } catch (e) { toast(e.message); }

@@ -1,5 +1,5 @@
 // Profile and settings. Everything here is per person.
-import { api, E, esc, icon, toast, confirmSheet, fmtW, $, $$ } from './ui.js';
+import { api, E, esc, icon, toast, confirmSheet, fmtW, $, $$, setCoach } from './ui.js';
 import { ctx, loadHome, go } from './app.js';
 
 const app = () => document.getElementById('app');
@@ -13,10 +13,13 @@ export async function settings() {
   const bar = E.loadModel('Barbell', s);
   app().innerHTML = `
     <div class="row" style="margin-top:4px"><div style="width:52px;height:52px;border-radius:999px;background:${h.user.color};display:grid;place-items:center;font-size:22px;font-weight:800;color:#fff">${esc(h.user.name[0] || '?')}</div>
-      <div class="grow"><input class="input" id="name" value="${esc(h.user.name)}" style="font-weight:800;font-size:18px" aria-label="Your name"><div class="sub" style="margin-top:2px">${esc(h.user.email)} · your training is private to you</div></div></div>
+      <div class="grow"><input class="input" id="name" value="${esc(h.user.name)}" style="font-weight:800;font-size:18px" aria-label="Your name"><div class="sub" style="margin-top:2px">${esc(h.user.email)} · your training is private to you${h.coach.adminSees ? ' and admin' : ''}</div></div></div>
 
     <div class="section">Look</div>
     <div class="card"><div class="seg" id="theme"><button data-v="dark" class="${s.theme !== 'light' ? 'on' : ''}">Dark</button><button data-v="light" class="${s.theme === 'light' ? 'on' : ''}">Light</button></div></div>
+
+    ${h.coach.athletes.length ? `<div class="section">Coach mode</div>
+    <div style="display:flex;flex-direction:column;gap:8px">${h.coach.athletes.map((a) => `<button class="tile" data-coach="${a.id}"><div class="ic" style="background:${a.color};font-weight:800;font-size:20px">${esc(a.name[0] || '?')}</div><div class="grow"><div style="font-weight:800">Coach ${esc(a.name)}</div><div class="sub">See JH the way ${esc(a.name)} does, and adjust workouts</div></div>${icon('right')}</button>`).join('')}</div>` : ''}
 
     <div class="section">Units and weight steps</div>
     <div class="card"><div class="seg" id="units"><button data-v="lb" class="${u === 'lb' ? 'on' : ''}">Pounds (lb)</button><button data-v="kg" class="${u === 'kg' ? 'on' : ''}">Kilograms (kg)</button></div>
@@ -70,6 +73,7 @@ export async function settings() {
     <p class="sub" style="text-align:center">Jones Hypertrophy · signed in through the family login</p>`;
 
   const put = async (body, msg = 'Saved') => { try { const r = await api.put('settings', body); ctx.settings = r.settings; document.documentElement.dataset.theme = r.settings.theme; toast(msg); return r.settings; } catch (e) { toast(e.message); return null; } };
+  $$('[data-coach]').forEach((b) => { b.onclick = () => setCoach(h.coach.athletes.find((a) => a.id === Number(b.dataset.coach))); });
   $('#name').onchange = (e) => put({ name: e.target.value });
   $('#theme').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b) { await put({ theme: b.dataset.v }); settings(); } };
   $('#lastcol').onclick = async (e) => { const b = e.target.closest('[data-v]'); if (b && b.dataset.v !== (s.lastColumn || 'meso')) { await put({ lastColumn: b.dataset.v }); settings(); } };
@@ -96,7 +100,7 @@ export async function settings() {
     const month = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
     const n = (x) => Number(x).toLocaleString();
     const text = [
-      `${n(p.mesos)} meso${p.mesos > 1 ? 's' : ''} from ${month(p.from)} to ${month(p.to)}: ${n(p.workouts)} workouts and ${n(p.sets)} logged sets, all private to you.`,
+      `${n(p.mesos)} meso${p.mesos > 1 ? 's' : ''} from ${month(p.from)} to ${month(p.to)}: ${n(p.workouts)} workouts and ${n(p.sets)} logged sets, all private to you${h.coach.adminSees ? ' and admin' : ''}.`,
       p.continueMeso ? `"${p.continueMeso}" isn't finished in RP, so it carries on here as your current meso.` : '',
       p.alreadyImported ? `${p.alreadyImported} already imported will be skipped.` : '',
       p.newCustomExercises.length ? `${p.newCustomExercises.length} exercise${p.newCustomExercises.length > 1 ? 's' : ''} not in the JH library will be added as your own: ${p.newCustomExercises.slice(0, 5).join(', ')}${p.newCustomExercises.length > 5 ? '…' : ''}.` : '',

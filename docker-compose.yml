@@ -15,4 +15,5 @@ services:
       CF_ACCESS_AUD: ""
       HUB_URL: https://johnjonesfam.com/  # where the Home pill goes
       BASE_PATH: /jh                      # also served at /
+      # ADMIN_EMAILS: you@example.com   # can use coach mode
       # ALLOWED_EMAILS: you@example.com,partner@example.com
