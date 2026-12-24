@@ -503,3 +503,30 @@ test('deload: half of last hard week\'s sets, rounded up, at least 1', () => {
   assert.match(dl.exercises.find((x) => x.exercise.id === press.id).why, /^Deload: 3 easy sets \(half of last week\)/);
   assert.match(dl.exercises.find((x) => x.exercise.id === curl.id).why, /^Deload: 1 easy set \(/);
 });
+
+test('week 1: a heavier weight never raises the rep target to beat another day of the same week', () => {
+  S.updateSettings(U(), { progression: 'feedback' });
+  const bench = ex('Bench Press (Medium Grip)');
+  const slot = { exercise_id: bench.id, sets: 2, start: { weight: 185, reps: 7 } };
+  const id = S.createMeso(U(), { name: 'Beat', weeks: 4, priorities: { Chest: 'emphasize' }, days: [{ label: 'A', slots: [slot] }, { label: 'B', slots: [slot] }] });
+  const v = S.mesoView(U(), id);
+  const [a1, a2] = v.days[0].workouts; const b1 = v.days[1].workouts[0];
+  logAll(S.workoutView(U(), a1.id), () => ({ weight: 190, reps: 7 }));
+  S.checkin(U(), a1.id, { muscle: 'Chest', pump: 'good', workload: 'right' });
+  S.workoutAction(U(), a1.id, { action: 'finish' });
+  // day B, same week: 190 instead of the planned 185 is the same effort, so fewer reps
+  let s = S.workoutView(U(), b1.id).exercises[0].sets[0];
+  assert.deepEqual([s.target_weight, s.target_reps, s.beat], [185, 7, null]);
+  assert.equal(s.last.weight, 190, 'the last session is still shown');
+  S.updateSet(U(), s.id, { weight: 190 });
+  s = S.workoutView(U(), b1.id).exercises[0].sets[0];
+  assert.equal(s.target_reps, 6);
+  S.updateSet(U(), s.id, { weight: 190, reps: 6, done: true });
+  assert.equal(S.workoutView(U(), b1.id).exercises[0].sets[0].on_target, true);
+  logAll(S.workoutView(U(), b1.id), () => ({ weight: 190, reps: 6 }));
+  S.workoutAction(U(), b1.id, { action: 'finish' });
+  // week 2 still has to beat the same day last week
+  s = S.workoutView(U(), a2.id).exercises[0].sets[0];
+  assert.deepEqual([s.beat.weight, s.beat.reps], [190, 7]);
+  S.updateSettings(U(), { progression: 'classic' });
+});

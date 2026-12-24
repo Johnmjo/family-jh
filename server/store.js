@@ -573,6 +573,9 @@ function workoutView(user, id) {
         const px = db.prepare('SELECT id FROM wex WHERE workout_id=? AND exercise_id=? AND removed=0 ORDER BY pos LIMIT 1').get(prevW.id, x.exercise_id);
         if (px) last = db.prepare(`SELECT weight, reps FROM sets WHERE wex_id=? AND done=1 AND kind IN ${WORKING} ORDER BY pos`).all(px.id);
       }
+      // Only last week's same day is a bar to beat. Your latest session is often another day of this same
+      // week with the same effort target, so beating it would push the reps UP on a heavier weight (12/24).
+      const beatLast = last.length > 0 && fbOn && !isDeloadW;
       if (!last.length) { const ss = sessionsFor(user, x.exercise_id, { beforeWorkout: w.id, limit: 1 }); if (ss[0]) last = ss[0].sets; }
       // trend arrows compare with the same week and day of your previous meso
       const trendSets = trendBaseline(user, m, w, x.exercise_id, starts);
@@ -583,18 +586,19 @@ function workoutView(user, id) {
         const isWork = ['regular', 'myo', 'myomatch'].includes(t.kind);
         const tb = isWork ? trendSets[wi] || null : null;
         const l = isWork ? last[wi++] || null : null;
+        const beat = beatLast ? l : null;
         const curForm = x.joint_stale ? null : x.form_answer; // re-asked after an undo: no tie-break until answered
         if (t.done && tb) pairs.push([tb, { weight: t.weight, reps: t.reps, form: curForm }]);
         // a different weight than planned: the rep target follows, at the same effort
         let adj = null;
         const echo = !t.done && t.reps != null && t.reps === t.target_reps; // reps saved as a copy of the plan
         if (isWork && !t.done && !t.skipped && (t.reps == null || echo) && t.weight != null && t.target_weight != null && t.target_reps && t.weight !== t.target_weight) {
-          adj = E.effortReps({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn });
+          adj = E.effortReps({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirs[w.week - 1], model, bw, { last: beat, feedback: fbOn });
         }
         return {
-          ...t, reps: adj != null && echo ? null : t.reps, last: l, shown: isWork ? (byMeso ? tb || null : l) : null, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
+          ...t, reps: adj != null && echo ? null : t.reps, last: l, beat, shown: isWork ? (byMeso ? tb || null : l) : null, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
           trend: t.done && tb && isWork ? E.trend(tb, { weight: t.weight, reps: t.reps, form: curForm }, model, bw) : null,
-          on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw, { last: fbOn && !isDeloadW ? l : null, feedback: fbOn }) : null,
+          on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw, { last: beat, feedback: fbOn }) : null,
           plates: model.kind === 'plates' && (t.weight ?? t.target_weight) != null ? E.platesPerSide(t.weight ?? t.target_weight, model) : null,
         };
       });

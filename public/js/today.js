@@ -512,7 +512,7 @@ function editSet(id, field = null) {
   const plan = isWork && s.target_weight != null && (s.plan_reps ?? s.target_reps) ? { weight: s.target_weight, reps: s.plan_reps ?? s.target_reps } : null;
   const fbRules = ctx.settings.progression !== 'classic';
   const followed = () => (repsTouched || !plan || w == null ? null
-    : E.effortReps(plan, w, W.rir, x.model, x.bodyweight, { last: fbRules && !W.isDeload ? s.last : null, feedback: fbRules }));
+    : E.effortReps(plan, w, W.rir, x.model, x.bodyweight, { last: s.beat, feedback: fbRules }));
   const repsNote = () => {
     const n = followed(); if (n == null || n === plan.reps) return '';
     if (!fbRules) return `Rep target at ${fmtW(w)} ${units}: ${n} reps (same effort, ${rirText(W.rir)})`;
