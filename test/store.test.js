@@ -125,13 +125,18 @@ test('auto-match, skip, export, delete', () => {
   S.updateSet(U(), x.sets[0].id, { weight: 190 });
   const w2 = S.workoutView(U(), w.id);
   assert.equal(w2.exercises[0].sets[1].weight, 190);
-  // reps that only echo the plan (saved by an older edit sheet) still follow a new weight
+  // untouched reps follow a new weight; typed reps stay, even when they equal the plan's
   const s1 = w2.exercises[0].sets[1];
-  S.updateSet(U(), s1.id, { weight: s1.weight, reps: s1.plan_reps });
   S.updateSet(U(), s1.id, { weight: s1.weight + 10 });
   const s1b = S.workoutView(U(), w.id).exercises[0].sets[1];
   assert.equal(s1b.reps, null);
   assert.ok(s1b.target_reps < s1.plan_reps);
+  S.updateSet(U(), s1.id, { reps: s1.plan_reps });
+  assert.equal(S.workoutView(U(), w.id).exercises[0].sets[1].reps, s1.plan_reps);
+  S.updateSet(U(), s1.id, { weight: s1.weight + 15 });
+  assert.equal(S.workoutView(U(), w.id).exercises[0].sets[1].reps, s1.plan_reps);
+  S.updateSet(U(), s1.id, { reps: null }); // clearing them brings the recommended target back
+  assert.equal(S.workoutView(U(), w.id).exercises[0].sets[1].target_reps < s1.plan_reps, true);
   const dump = S.exportAll(U());
   assert.ok(dump.mesos.length >= 3);
   assert.throws(() => S.deleteAll(U(), 'nope'));

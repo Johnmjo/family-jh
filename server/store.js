@@ -589,14 +589,14 @@ function workoutView(user, id) {
         const beat = beatLast ? l : null;
         const curForm = x.joint_stale ? null : x.form_answer; // re-asked after an undo: no tie-break until answered
         if (t.done && tb) pairs.push([tb, { weight: t.weight, reps: t.reps, form: curForm }]);
-        // a different weight than planned: the rep target follows, at the same effort
+        // a different weight than planned: the rep target follows, at the same effort. Reps you typed always stay,
+        // even when they equal the plan's (12/24: 6 typed on a 6-rep plan jumped back to the new target)
         let adj = null;
-        const echo = !t.done && t.reps != null && t.reps === t.target_reps; // reps saved as a copy of the plan
-        if (isWork && !t.done && !t.skipped && (t.reps == null || echo) && t.weight != null && t.target_weight != null && t.target_reps && t.weight !== t.target_weight) {
+        if (isWork && !t.done && !t.skipped && t.reps == null && t.weight != null && t.target_weight != null && t.target_reps && t.weight !== t.target_weight) {
           adj = E.effortReps({ weight: t.target_weight, reps: t.target_reps }, t.weight, rirs[w.week - 1], model, bw, { last: beat, feedback: fbOn });
         }
         return {
-          ...t, reps: adj != null && echo ? null : t.reps, last: l, beat, shown: isWork ? (byMeso ? tb || null : l) : null, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
+          ...t, last: l, beat, shown: isWork ? (byMeso ? tb || null : l) : null, plan_reps: t.target_reps, target_reps: adj ?? t.target_reps, adjusted: adj != null && adj !== t.target_reps,
           trend: t.done && tb && isWork ? E.trend(tb, { weight: t.weight, reps: t.reps, form: curForm }, model, bw) : null,
           on_target: isWork ? hitTarget(t, rirs[w.week - 1], model, bw, { last: beat, feedback: fbOn }) : null,
           plates: model.kind === 'plates' && (t.weight ?? t.target_weight) != null ? E.platesPerSide(t.weight ?? t.target_weight, model) : null,
@@ -668,9 +668,7 @@ function updateSet(user, id, b) {
   touchWorkout(user, st.workout_id);
   const s = settingsOf(user);
   const weight = b.weight !== undefined ? num(b.weight) : st.weight;
-  let reps = b.reps !== undefined ? (num(b.reps) == null ? null : Math.max(0, Math.min(200, Math.round(num(b.reps))))) : st.reps;
-  // A weight change on an unlogged set whose reps only echo the plan clears them, so the rep target follows the new weight
-  if (b.weight !== undefined && b.reps === undefined && !st.done && reps != null && reps === st.target_reps) reps = null;
+  const reps = b.reps !== undefined ? (num(b.reps) == null ? null : Math.max(0, Math.min(200, Math.round(num(b.reps))))) : st.reps;
   if (weight != null && (weight < 0 || weight > 2000)) throw new Bad('Check the weight');
   let done = b.done !== undefined ? (b.done ? 1 : 0) : st.done;
   if (done && (reps == null || (reps < 1 && st.kind !== 'attempt'))) throw new Bad('Enter the reps first');
