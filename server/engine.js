@@ -178,8 +178,9 @@
     if (Math.abs(effT - effW) < 1e-9) return Number(target.reps);
     const max = e1rm(effT, target.reps, r);
     const n = 30 * (max / effW - 1); // reps + rir at the new weight
-    // round up, so the new target is never a little weaker than the plan (progressive overload)
-    return Math.max(1, Math.min(50, Math.ceil(n - r - 1e-6)));
+    // nearest whole rep to equal effort (John 12/26). Rounding up hid the drop: near 190 lb, 5 lb more
+    // costs just under one rep, so the target never moved.
+    return Math.max(1, Math.min(50, Math.round(n - r + 1e-6)));
   }
   // Effective load for bodyweight movements
   function effectiveLoad(weight, model, bodyweight) {
@@ -321,7 +322,9 @@
     if (Math.abs(effW / effT - 1) > 0.15) {
       const n0 = Number(target.reps) + r;
       const goal = (e1rm(effT, n0) + brzycki(effT, n0)) / 2;
-      let n = 1; while (n < 50 && (e1rm(effW, n) + brzycki(effW, n)) / 2 < goal - 1e-9) n++;
+      const est = (k) => (e1rm(effW, k) + brzycki(effW, k)) / 2;
+      let n = 1; while (n < 50 && est(n) < goal - 1e-9) n++;
+      if (n > 1 && goal - est(n - 1) < est(n) - goal) n--; // the nearer of the two
       reps = Math.max(1, n - r);
     }
     if (last && last.reps > 0 && last.weight != null) {

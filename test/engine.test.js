@@ -196,13 +196,22 @@ test('myo-reps totals do not count toward an estimated max', () => {
   assert.ok(v < 250, `got ${v}`);
 });
 
-test('repsAt rounds up, so a heavier weight never gets a weaker rep target', () => {
+test('repsAt rounds to the nearest rep at equal effort', () => {
   const db = E.loadModel('Dumbbell', LB);
-  // 35 x 13 at 2 RIR -> about 7.2 reps at 40: target 8, not 7
-  const r = E.repsAt({ weight: 35, reps: 13 }, 40, 2, db);
-  assert.equal(r, 8);
-  assert.notEqual(E.trend({ weight: 35, reps: 13 }, { weight: 40, reps: r }, db), 'down');
+  // 35 x 13 at 2 RIR is about 7.2 reps at 40
+  assert.equal(E.repsAt({ weight: 35, reps: 13 }, 40, 2, db), 7);
   assert.equal(E.repsAt({ weight: 100, reps: 10 }, 100, 2, bar), 10);
+  // 190 x 7 at 1 RIR is 6.03 reps at 195; 185 x 7 at 2 RIR is 5.97 at 190
+  assert.equal(E.repsAt({ weight: 190, reps: 7 }, 195, 1, bar), 6);
+  assert.equal(E.repsAt({ weight: 185, reps: 7 }, 190, 2, bar), 6);
+  // lighter works the same way: 195 x 6 at 1 RIR is 7.03 at 190
+  assert.equal(E.repsAt({ weight: 195, reps: 6 }, 190, 1, bar), 7);
+});
+
+test('effortReps: nearest rep, but still beats the same day last week', () => {
+  const at = (reps, last) => E.effortReps({ weight: 190, reps }, 195, 1, bar, null, { feedback: true, last: { weight: 190, reps: last } });
+  assert.deepEqual([at(7, 6), at(6, 5), at(6, 5)], [6, 5, 5]); // John's Monday bench, 12/26
+  assert.equal(at(6, 6), 6, 'the plan only repeats last week: 195 x 5 would be weaker than 190 x 6');
 });
 
 test('exercise trend averages the logged sets against the same set numbers', () => {
