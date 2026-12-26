@@ -133,6 +133,14 @@ test('trend compares weight and reps together', () => {
   assert.equal(E.trend({ weight: 185, reps: 8 }, { weight: 185, reps: 9 }, bar), 'up');
   assert.equal(E.trend({ weight: 185, reps: 8 }, { weight: 185, reps: 8 }, bar), 'flat');
 });
+test('any gain in estimated max is up; a drop within 0.5% stays flat', () => {
+  const t = (a, b) => E.trend({ weight: a[0], reps: a[1] }, { weight: b[0], reps: b[1] }, bar);
+  assert.equal(t([195, 5], [190, 6]), 'up'); // 227.5 -> 228
+  assert.equal(t([190, 6], [195, 5]), 'flat'); // John's bench, 12/26
+  assert.equal(t([190, 6], [195, 4]), 'down');
+  const x = E.exerciseTrend([[{ weight: 195, reps: 5 }, { weight: 190, reps: 6 }]], bar);
+  assert.deepEqual([x.dir, x.pct], ['up', 0.2]);
+});
 test('suggested starting weights from history', () => {
   const now = Date.UTC(2026, 10, 24);
   const s = [{ date: now - 28 * 864e5, sets: [{ weight: 185, reps: 9, rir: 0 }, { weight: 185, reps: 8, rir: 0 }] }];

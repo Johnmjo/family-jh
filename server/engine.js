@@ -500,7 +500,8 @@
     if (!lp || !lc) return rc / rp;
     return e1rm(lc, rc) / e1rm(lp, rp);
   }
-  const trendOf = (r) => (r == null ? null : r > 1.005 ? 'up' : r < 0.995 ? 'down' : 'flat');
+  // Any gain in estimated max is progress (John, 12/26). Only a drop has to pass 0.5% to show.
+  const trendOf = (r) => (r == null ? null : r > 1 + 1e-9 ? 'up' : r < 0.995 ? 'down' : 'flat');
   // A flat result is broken by form when both sides have an answer: cleaner than last time is up.
   function formTie(prevForm, curForm) {
     const a = formRank(prevForm); const b = formRank(curForm);
@@ -521,7 +522,10 @@
     const r = ok.reduce((a, [, , x]) => a + x, 0) / ok.length;
     let dir = trendOf(r); let form = false;
     if (dir === 'flat') { const t = formTie(ok[0][0].form, ok[0][1].form); if (t) { dir = t; form = true; } }
-    return { dir, pct: Math.round((r - 1) * 100), sets: ok.length, form };
+    const p = (r - 1) * 100;
+    // a gain under 1% keeps a decimal, so an up arrow never reads 0%
+    const pct = p > 1e-7 && p < 1 ? Math.max(0.1, Math.round(p * 10) / 10) : Math.round(p) || 0;
+    return { dir, pct, sets: ok.length, form };
   }
 
   // ---------- starting weights from history ----------
