@@ -460,8 +460,8 @@ test('form: saved with joint pain and in the check-in; drives next week and the 
   const p2 = w.exercises.find((x) => x.exercise.id === press.id); const f2 = w.exercises.find((x) => x.exercise.id === fly.id);
   assert.deepEqual(p2.sets.map((s) => [s.target_weight, s.target_reps]), [[100, 10], [100, 10]], 'sloppy: same weight and reps, no added set');
   assert.match(p2.why, /Clean-up week/); assert.match(p2.why, /no added set while form slipped/);
-  assert.deepEqual(f2.sets.map((s) => [s.target_weight, s.target_reps]), [[30, 13], [30, 13]], 'some: same weight, +1 rep, no added set');
-  assert.match(f2.why, /^C: same weight, \+1 rep, some reps short or slipping/);
+  assert.deepEqual(f2.sets.map((s) => [s.target_weight, s.target_reps]), [[30, 12], [30, 12]], 'some: same weight and reps, no added set');
+  assert.match(f2.why, /^Clean-up week: some reps short or slipping/);
   assert.notEqual(p2.joint_pain, 'flagged', 'form never sets the joint flag');
   // editing the answer on the finished workout rebuilds the untouched next week
   S.wexAction(U(), px.id, { action: 'formAnswer', value: 'clean' });

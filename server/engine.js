@@ -428,14 +428,13 @@
     if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter' };
     if (joint === 'moderate') return { load: 'hold', sets: 0, swap: sore(jointPrev), why: `Holding steady: moderate joint pain${sore(jointPrev) ? ' two weeks running, consider a swap' : ''}` };
     // a set cut for too much work still happens
-    const cut = form === 'sloppy' ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
+    // 12/28 (John): some short reps also repeat the same weight and reps; the same numbers with clean
+    // reps is progress (the arrows already count it). A set cut for too much work still happens.
+    const slipped = form === 'sloppy' || form === 'some';
+    const cut = slipped ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
     if (form === 'sloppy' && formPrev === 'sloppy') return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
     if (form === 'sloppy') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: many reps short or sloppy, same weight and reps, aim for all clean' };
-    if (form === 'some') {
-      const base = feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat });
-      if (base.load === 'E') return { ...base, noAdd: true, why: `${base.why}, some reps short or slipping` };
-      return { load: 'C', sets: base.sets, noAdd: true, why: 'Form: some reps short or slipping' };
-    }
+    if (form === 'some') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: some reps short or slipping, same weight and reps, aim for all clean' };
     if (workload === 'too_much' || missed >= 2) {
       const r = workload === 'too_much' ? 'workload was too much' : `missed the target by ${missed} reps`;
       return { load: 'E', sets: !focused && missed >= 2 && workload !== 'too_much' ? -1 : 0, why: `E smallest increase: ${r}` };
