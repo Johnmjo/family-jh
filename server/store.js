@@ -527,7 +527,8 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       // the muscle's added set may have gone to (and been trimmed from) another exercise: don't claim it here
       const from = gave.get(k);
       const setWhy = noAdd ? noAddWhy : mv.noAdd && d.delta > 0 && p.count <= p.count0 ? 'Same sets: no added set while form slipped'
-        : from ? `+${p.count - p.count0} set${p.count - p.count0 > 1 ? 's' : ''}: moved from ${[...new Set(from)].join(' and ')}, whose form slipped` : d.why;
+        : from ? (p.count - p.count0 > from.length ? `${d.why}, ` : `+${from.length} set${from.length > 1 ? 's' : ''}: `)
+          + `${p.count - p.count0 > from.length ? `${from.length} ` : ''}moved from ${[...new Set(from)].join(' and ')}, whose form slipped` : d.why;
       p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : setWhy}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
