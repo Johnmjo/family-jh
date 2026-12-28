@@ -337,6 +337,9 @@ test('form: feedback moves (clean unchanged, some or sloppy = clean-up week, slo
   assert.equal(some.load, 'repeat'); assert.ok(some.noAdd); assert.match(some.why, /Clean-up week: some reps short/);
   assert.equal(E.feedbackMove({ ...base, missed: 2, form: 'some' }).load, 'repeat', 'repeat even after a miss');
   assert.equal(E.feedbackMove({ priority: 'grow', pump: 'good', workload: 'right', missed: 2, form: 'some' }).sets, -1, 'keeps a set cut');
+  for (const [f, fp] of [['some', 'some'], ['some', 'sloppy'], ['sloppy', 'some']]) assert.equal(E.feedbackMove({ ...base, form: f, formPrev: fp }).load, 'back', `${fp} then ${f}: back off`);
+  assert.equal(E.feedbackMove({ ...base, form: 'some', formPrev: 'clean' }).load, 'repeat');
+  assert.equal(E.feedbackMove({ ...base, form: 'clean', formPrev: 'sloppy' }).load, E.feedbackMove(base).load, 'clean after slipping progresses as usual');
   const sl = E.feedbackMove({ ...base, form: 'sloppy' });
   assert.equal(sl.load, 'repeat'); assert.ok(sl.noAdd); assert.match(sl.why, /Clean-up week/);
   const back = E.feedbackMove({ ...base, form: 'sloppy', formPrev: 'sloppy' });

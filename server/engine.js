@@ -432,7 +432,8 @@
     // reps is progress (the arrows already count it). A set cut for too much work still happens.
     const slipped = form === 'sloppy' || form === 'some';
     const cut = slipped ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
-    if (form === 'sloppy' && formPrev === 'sloppy') return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
+    // two weeks running of short or sloppy reps, in any mix, back off a weight step (John, 12/28)
+    if (slipped && (formPrev === 'sloppy' || formPrev === 'some')) return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
     if (form === 'sloppy') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: many reps short or sloppy, same weight and reps, aim for all clean' };
     if (form === 'some') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: some reps short or slipping, same weight and reps, aim for all clean' };
     if (workload === 'too_much' || missed >= 2) {
