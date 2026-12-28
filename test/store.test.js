@@ -477,6 +477,11 @@ test('form: saved with joint pain and in the check-in; drives next week and the 
   const p3 = S.workoutView(U(), w3.id).exercises.find((x) => x.exercise.id === press.id);
   assert.ok(p3.sets[0].target_weight < 100, 'two sloppy weeks: lighter');
   assert.match(p3.why, /form slipped two weeks running/);
+  // the set chest earned skips the sloppy press and goes to the clean fly (John, 12/28)
+  const f3 = S.workoutView(U(), w3.id).exercises.find((x) => x.exercise.id === fly.id);
+  assert.equal(p3.sets.length, 2, 'no added set on the sloppy press');
+  assert.equal(f3.sets.length, 3, 'the clean fly gets it');
+  assert.match(f3.why, new RegExp(`\\+1 set: moved from ${press.name}, whose form slipped`));
   // next meso, same week 1: same numbers, cleaner form = up arrow decided by form
   const id2 = mk('Form B');
   w = S.workoutView(U(), S.mesoView(U(), id2).days[0].workouts[0].id);

@@ -461,10 +461,9 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
     const d = E.feedbackSetsDelta({ pump: c.pump, workload: c.workload, priority, soreness: c.soreness, strength });
     why[mus] = d.why;
     const counts = E.applySetsDelta(idx.map((i) => plan[i].count), d.delta, s.setCap);
-    idx.forEach((i, k) => {
+    // each exercise's move first, so a set the muscle earned can skip an exercise whose form slipped
+    const moves = idx.map((i) => {
       const p = plan[i];
-      p.count0 = p.count;
-      p.count = counts[k];
       // how last week's sets went against their targets
       let missed = 0; let beat = null; let any = false;
       for (const t of p.work) {
@@ -477,8 +476,33 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       }
       const joint = p.x.joint_answer || (p.x.joint_pain === 'painful' ? 'moderate' : null);
       const jointPrev = p.bx ? p.bx.joint_answer || (p.bx.joint_pain === 'painful' ? 'moderate' : null) : null;
-      const mv = E.feedbackMove({ priority, pump: c.pump, workload: c.workload, joint, jointPrev, missed, beat: any ? Math.max(0, beat) : 0,
+      return E.feedbackMove({ priority, pump: c.pump, workload: c.workload, joint, jointPrev, missed, beat: any ? Math.max(0, beat) : 0,
         form: p.x.form_answer, formPrev: p.bx ? p.bx.form_answer : null });
+    });
+    // 12/28 (John): an added set doesn't go on an exercise whose form slipped; it moves to a clean
+    // exercise of the same muscle (fewest sets first). With no clean one, it stays off this week.
+    const gave = new Map();
+    idx.forEach((i, k) => {
+      const extra = counts[k] - plan[i].count;
+      if (!(moves[k].noAdd && extra > 0)) return;
+      for (let n = 0; n < extra; n++) {
+        let to = -1;
+        idx.forEach((j, q) => {
+          const mq = moves[q];
+          if (q === k || mq.noAdd || mq.load === 'hold' || mq.load === 'F' || mq.sets < 0) return;
+          if (to < 0 || counts[q] < counts[to]) to = q;
+        });
+        if (to < 0) break;
+        counts[k] -= 1; counts[to] += 1;
+        if (!gave.has(to)) gave.set(to, []);
+        gave.get(to).push(plan[i].e.name);
+      }
+    });
+    idx.forEach((i, k) => {
+      const p = plan[i];
+      p.count0 = p.count;
+      p.count = counts[k];
+      const mv = moves[k];
       // non-focused muscles take one move at most: with an added set, the load only nudges up (E + D)
       const focused = priority === 'emphasize' || priority === 'focus';
       if (!focused && counts[k] > p.count0 && mv.load === 'normal') { mv.load = 'E'; mv.why = 'E smallest increase: a set was added instead'; }
@@ -501,7 +525,9 @@ function feedbackPlan(user, { m, w, prev, plan, byMuscle, checks, priorities, ri
       const head = first && LABEL[first.move] && !/^[A-F] /.test(mv.why) ? `${first.move === 'C' && first.reps - firstDid.reps > 1 ? `C: same weight, +${first.reps - firstDid.reps} reps` : LABEL[first.move]}${reason ? `, ${reason}` : ''}` : mv.why;
       const noAddWhy = noAdd === 'form' ? 'Same sets: no added set while form slipped' : 'Same sets: no added set while joints hurt';
       // the muscle's added set may have gone to (and been trimmed from) another exercise: don't claim it here
-      const setWhy = noAdd ? noAddWhy : mv.noAdd && d.delta > 0 && p.count <= p.count0 ? 'Same sets: no added set while form slipped' : d.why;
+      const from = gave.get(k);
+      const setWhy = noAdd ? noAddWhy : mv.noAdd && d.delta > 0 && p.count <= p.count0 ? 'Same sets: no added set while form slipped'
+        : from ? `+${p.count - p.count0} set${p.count - p.count0 > 1 ? 's' : ''}: moved from ${[...new Set(from)].join(' and ')}, whose form slipped` : d.why;
       p.why = `${head}${step}. ${mv.sets < 0 ? '-1 set on this exercise' : setWhy}. Range ${p.range[0]}–${p.range[1]} reps.`;
     });
   }
