@@ -460,8 +460,8 @@ test('form: saved with joint pain and in the check-in; drives next week and the 
   const p2 = w.exercises.find((x) => x.exercise.id === press.id); const f2 = w.exercises.find((x) => x.exercise.id === fly.id);
   assert.deepEqual(p2.sets.map((s) => [s.target_weight, s.target_reps]), [[100, 10], [100, 10]], 'sloppy: same weight and reps, no added set');
   assert.match(p2.why, /Clean-up week/); assert.match(p2.why, /no added set while form slipped/);
-  assert.deepEqual(f2.sets.map((s) => [s.target_weight, s.target_reps]), [[30, 13], [30, 13]], 'some: same weight, +1 rep, no added set');
-  assert.match(f2.why, /^C: same weight, \+1 rep, some reps short or slipping/);
+  assert.deepEqual(f2.sets.map((s) => [s.target_weight, s.target_reps]), [[30, 12], [30, 12]], 'some: same weight and reps, no added set');
+  assert.match(f2.why, /^Clean-up week: some reps short or slipping/);
   assert.notEqual(p2.joint_pain, 'flagged', 'form never sets the joint flag');
   // editing the answer on the finished workout rebuilds the untouched next week
   S.wexAction(U(), px.id, { action: 'formAnswer', value: 'clean' });
@@ -477,6 +477,11 @@ test('form: saved with joint pain and in the check-in; drives next week and the 
   const p3 = S.workoutView(U(), w3.id).exercises.find((x) => x.exercise.id === press.id);
   assert.ok(p3.sets[0].target_weight < 100, 'two sloppy weeks: lighter');
   assert.match(p3.why, /form slipped two weeks running/);
+  // the set chest earned skips the sloppy press and goes to the clean fly (John, 12/28)
+  const f3 = S.workoutView(U(), w3.id).exercises.find((x) => x.exercise.id === fly.id);
+  assert.equal(p3.sets.length, 2, 'no added set on the sloppy press');
+  assert.equal(f3.sets.length, 3, 'the clean fly gets it');
+  assert.match(f3.why, new RegExp(`\\+1 set: moved from ${press.name}, whose form slipped`));
   // next meso, same week 1: same numbers, cleaner form = up arrow decided by form
   const id2 = mk('Form B');
   w = S.workoutView(U(), S.mesoView(U(), id2).days[0].workouts[0].id);

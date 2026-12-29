@@ -420,22 +420,21 @@
   // Which move an exercise gets next week. joint/jointPrev: none|low|moderate|severe for this
   // exercise last week and the week before. missed/beat: reps short of / over target (worst / best set).
   // form/formPrev: clean|some|sloppy for this exercise last week and the week before (12/9). Joint pain
-  // still wins; then sloppy form repeats the work to clean it up (two weeks running backs off a step),
-  // and some short reps cap the move at +1 rep, same weight. Neither takes an added set.
+  // still wins; then short or sloppy reps repeat the same weight and reps to clean them up, and two
+  // weeks running of either (in any mix) back off a weight step. Neither takes an added set.
   function feedbackMove({ priority, pump, workload, joint, jointPrev, missed = 0, beat = 0, form = null, formPrev = null } = {}) {
     const focused = priority === 'emphasize' || priority === 'focus';
     const sore = (j) => j === 'moderate' || j === 'severe';
     if (joint === 'severe') return { load: 'F', sets: -1, swap: true, why: 'F back off: joint pain was a lot, about 10% lighter' };
     if (joint === 'moderate') return { load: 'hold', sets: 0, swap: sore(jointPrev), why: `Holding steady: moderate joint pain${sore(jointPrev) ? ' two weeks running, consider a swap' : ''}` };
-    // a set cut for too much work still happens
-    const cut = form === 'sloppy' ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
-    if (form === 'sloppy' && formPrev === 'sloppy') return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
+    // 12/28 (John): some short reps also repeat the same weight and reps; the same numbers with clean
+    // reps is progress (the arrows already count it). A set cut for too much work still happens.
+    const slipped = form === 'sloppy' || form === 'some';
+    const cut = slipped ? Math.min(0, feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat }).sets) : 0;
+    // two weeks running of short or sloppy reps, in any mix, back off a weight step (John, 12/28)
+    if (slipped && (formPrev === 'sloppy' || formPrev === 'some')) return { load: 'back', sets: cut, noAdd: true, formSwap: true, why: 'Back off one step: form slipped two weeks running, consider a swap' };
     if (form === 'sloppy') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: many reps short or sloppy, same weight and reps, aim for all clean' };
-    if (form === 'some') {
-      const base = feedbackMove({ priority, pump, workload, joint, jointPrev, missed, beat });
-      if (base.load === 'E') return { ...base, noAdd: true, why: `${base.why}, some reps short or slipping` };
-      return { load: 'C', sets: base.sets, noAdd: true, why: 'Form: some reps short or slipping' };
-    }
+    if (form === 'some') return { load: 'repeat', sets: cut, noAdd: true, why: 'Clean-up week: some reps short or slipping, same weight and reps, aim for all clean' };
     if (workload === 'too_much' || missed >= 2) {
       const r = workload === 'too_much' ? 'workload was too much' : `missed the target by ${missed} reps`;
       return { load: 'E', sets: !focused && missed >= 2 && workload !== 'too_much' ? -1 : 0, why: `E smallest increase: ${r}` };
@@ -460,6 +459,8 @@
         if (d.weight == null || !(d.weight > 0) || model.kind === 'none' || model.bodyweight === 'assist') return { weight: d.weight, reps: Math.max(1, d.reps - 1), move: 'back' };
         let w = roundLoad(Number(d.weight) * 0.975, model, 'floor');
         if (w == null || w >= d.weight) w = roundLoad(Number(d.weight) - 0.01, model, 'floor');
+        // already at the lightest weight you can load: a rep comes off instead
+        if (w == null || w >= d.weight) return { weight: d.weight, reps: Math.max(1, d.reps - 1), move: 'back' };
         return { weight: w, reps: d.reps, move: 'back' };
       }
       if (load === 'E') return i === firstDone ? { weight: d.weight, reps: d.reps + 1, move: 'E' } : { weight: d.weight, reps: d.reps, move: 'E' };
